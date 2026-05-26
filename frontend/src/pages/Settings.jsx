@@ -1843,7 +1843,26 @@ export default function Settings() {
                   <label className="text-xs font-bold text-neutral-400 uppercase tracking-wider px-1">Modo de Operação</label>
                   <div className="grid grid-cols-2 gap-3">
                     <button
-                      onClick={() => updateDraft('ai', 'mode', 'active')}
+                      onClick={() => {
+                        if (!draftSettings.ai) {
+                          setDraftSettings(prev => ({
+                            ...prev,
+                            ai: {
+                              enabled: true,
+                              mode: 'active',
+                              fallback_only: false,
+                              model: 'openai/gpt-4o-mini',
+                              temperature: 0.7,
+                              max_tokens: 500,
+                              business_prompt: '',
+                              limits: { max_messages_per_user_day: 20 }
+                            }
+                          }));
+                        } else {
+                          updateDraft('ai', 'mode', 'active');
+                          updateDraft('ai', 'fallback_only', false);
+                        }
+                      }}
                       className={`p-4 rounded-2xl border text-left transition-all ${draftSettings?.ai?.mode === 'active'
                         ? 'bg-violet-500/10 border-violet-500/30'
                         : 'bg-[#0A0A0A] border-[#262626] hover:border-white/10'
@@ -1853,7 +1872,26 @@ export default function Settings() {
                       <p className="text-[10px] text-neutral-400 mt-1">IA responde sempre que não houver fluxo ou menu ativo</p>
                     </button>
                     <button
-                      onClick={() => updateDraft('ai', 'mode', 'fallback')}
+                      onClick={() => {
+                        if (!draftSettings.ai) {
+                          setDraftSettings(prev => ({
+                            ...prev,
+                            ai: {
+                              enabled: true,
+                              mode: 'fallback',
+                              fallback_only: true,
+                              model: 'openai/gpt-4o-mini',
+                              temperature: 0.7,
+                              max_tokens: 500,
+                              business_prompt: '',
+                              limits: { max_messages_per_user_day: 20 }
+                            }
+                          }));
+                        } else {
+                          updateDraft('ai', 'mode', 'fallback');
+                          updateDraft('ai', 'fallback_only', true);
+                        }
+                      }}
                       className={`p-4 rounded-2xl border text-left transition-all ${draftSettings?.ai?.mode === 'fallback' || draftSettings?.ai?.fallback_only
                         ? 'bg-violet-500/10 border-violet-500/30'
                         : 'bg-[#0A0A0A] border-[#262626] hover:border-white/10'

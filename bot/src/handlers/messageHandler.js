@@ -979,9 +979,10 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
   }
 
   // 🧠 MÉTODO REUTILIZÁVEL PARA CHAMAR A IA
-  async _tryAI(texto, estado, vars, extraContext = '') {
+  async _tryAI(texto, estado, vars, extraContext = '', force = false) {
     const aiConfig = this.configs.ai;
     if (!aiConfig?.enabled) return null;
+    if (!force && !this._isAIModeActive()) return null;
 
     let { businessPrompt, contextBlock } = this._buildFullPrompt(vars);
 
@@ -2341,7 +2342,7 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
     // Registramos como um fallback para o Feedback Loop antes de tentar a IA
     this._logFallback(msg, estado);
 
-    const aiResp = await this._tryAI(texto, estado, vars);
+    const aiResp = await this._tryAI(texto, estado, vars, '', true);
     if (aiResp) return this._send(client, msg.from, aiResp);
 
     // 11. FALLBACK TRADICIONAL
