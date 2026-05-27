@@ -18,11 +18,11 @@ Você está aqui! ✅
 
 # ⏱️ CRONÔMETRO: 0:05 - 0:15 (10 min)
 
-## Abrir e Ler: INDEX.md
+## Abrir e Ler: .sec/archive/index-legacy.md
 
 ```bash
 # No VS Code
-code INDEX.md
+code .sec/archive/index-legacy.md
 
 # Ler seção: "COMECE AQUI (Escolha seu caminho)"
 # Procure sua role (Dev/Manager/Auditor/DevOps)
@@ -36,10 +36,10 @@ code INDEX.md
 
 # ⏱️ CRONÔMETRO: 0:15 - 0:25 (10 min)
 
-## Abrir e Ler: SECURITY_QUICK_START.md
+## Abrir e Ler: SECURITY_.sec/guides/quick-start.md
 
 ```bash
-code SECURITY_QUICK_START.md
+code SECURITY_.sec/guides/quick-start.md
 
 # Ler APENAS:
 # 1. Status (topo)
@@ -58,10 +58,10 @@ Se NÃO: Reler ou avançar mesmo assim
 
 # ⏱️ CRONÔMETRO: 0:25 - 0:35 (10 min)
 
-## Abrir e Ler: SECURITY_AUDIT_REPORT.md
+## Abrir e Ler: .sec/reports/security-audit-report.md
 
 ```bash
-code SECURITY_AUDIT_REPORT.md
+code .sec/reports/security-audit-report.md
 
 # Ler APENAS:
 # 1. "📊 RESUMO EXECUTIVO DE RISCO"
@@ -71,7 +71,7 @@ code SECURITY_AUDIT_REPORT.md
 
 **Perguntas/Dúvidas?**
 
-Se SIM: Procurar em INDEX.md - FAQ  
+Se SIM: Procurar em .sec/archive/index-legacy.md - FAQ  
 Se NÃO: Continuar
 
 **Próximo:** Avançar para 0:35
@@ -138,7 +138,7 @@ code REFACTORING_PLAN.md
 
 # Próxima ação:
 # Seguir: REFACTORING_PLAN.md - Phase 0
-# Com: DAILY_CHECKLIST.md - Phase 0
+# Com: .sec/tests/daily-checklist.md - Phase 0
 ```
 
 ### Escolha B: Agendar reunião primeiro
@@ -146,7 +146,7 @@ code REFACTORING_PLAN.md
 # Se precisa aprovação da liderança:
 
 1. Enviar email com:
-   - SECURITY_QUICK_START.md (attachado)
+   - SECURITY_.sec/guides/quick-start.md (attachado)
    - Mensagem: "Auditoria de segurança concluída, 
      recomendo discussão de 30 min."
 
@@ -177,7 +177,7 @@ code REFACTORING_PLAN.md
 #    Passo 3: VERIFICAÇÃO FINAL
 
 # 3. Simultaneamente:
-code DAILY_CHECKLIST.md
+code .sec/tests/daily-checklist.md
 # Procurar: "🚀 PHASE 0: PRE-REQUISITES (Dia 1)"
 # Marcar cada item conforme completar
 
@@ -199,8 +199,8 @@ code DAILY_CHECKLIST.md
 # 1. Baixar estes arquivos
 #    (já estão em ./project/WhataBotz_SuperDev/)
 #
-#    - SECURITY_QUICK_START.md
-#    - SECURITY_AUDIT_REPORT.md
+#    - SECURITY_.sec/guides/quick-start.md
+#    - .sec/reports/security-audit-report.md
 #    - REFACTORING_PLAN.md
 
 # 2. Preparar slides (5 minutos):
@@ -211,7 +211,7 @@ code DAILY_CHECKLIST.md
 #    - Slide 5: Próximos passos
 
 # 3. Durante reunião:
-#    - Mostrar DIAGRAMS.md (risk reduction chart)
+#    - Mostrar .sec/architecture/diagrams.md (risk reduction chart)
 #    - Enfatizar: CRÍTICO e TIME-SENSITIVE
 #    - Propor: Começar amanhã
 #    - Confirmar: Disponibilidade da equipe
@@ -219,7 +219,7 @@ code DAILY_CHECKLIST.md
 # 4. Após aprovação:
 #    - Agendar Phase 0 para AMANHÃ
 #    - Notificar equipe
-#    - Começar com este "STARTING_NOW.md" novamente
+#    - Começar com este ".sec/guides/starting-now.md" novamente
 ```
 
 ---
@@ -240,7 +240,7 @@ Days 19-20: Phase 5 - Testing & Deploy
 **Cada dia:**
 1. Abrir REFACTORING_PLAN.md (sua fase)
 2. Implementar 1-2 passos
-3. Validar com DAILY_CHECKLIST.md
+3. Validar com .sec/tests/daily-checklist.md
 4. Testar: `npm test`
 5. Commit
 
@@ -257,7 +257,7 @@ Days 19-20: Phase 5 - Testing & Deploy
 | "E se não conseguir terminar?" | Melhor fazer bem que rápido. Ajuste timeline. |
 | "Preciso de aprovação?" | SIM. Consiga before Phase 0. |
 | "Onde começo o código?" | REFACTORING_PLAN.md - Phase correspondente. |
-| "Como valido cada fase?" | DAILY_CHECKLIST.md - Phase correspondente. |
+| "Como valido cada fase?" | .sec/tests/daily-checklist.md - Phase correspondente. |
 
 ---
 
@@ -290,7 +290,7 @@ code REFACTORING_PLAN.md
 
 ```bash
 # Hoje:
-code DAILY_CHECKLIST.md
+code .sec/tests/daily-checklist.md
 # Agendar em seu calendario:
 #   Data: ___/___/___
 #   Hora: 09:00
@@ -298,7 +298,7 @@ code DAILY_CHECKLIST.md
 #   Atividade: Phase 0 - Secrets Rotation
 
 # Amanhã naquela hora:
-# Voltar a este arquivo STARTING_NOW.md
+# Voltar a este arquivo .sec/guides/starting-now.md
 # Seguir Phase 0
 ```
 
@@ -317,16 +317,16 @@ Se precisa comunicar à equipe:
 **Início:** Amanhã (Phase 0 - Secrets Rotation)
 
 📖 Documentação:
-- Resumo: SECURITY_QUICK_START.md
-- Detalhes: SECURITY_AUDIT_REPORT.md
+- Resumo: SECURITY_.sec/guides/quick-start.md
+- Detalhes: .sec/reports/security-audit-report.md
 - Implementação: REFACTORING_PLAN.md
-- Diários: DAILY_CHECKLIST.md
+- Diários: .sec/tests/daily-checklist.md
 
 🔗 Todos os arquivos estão em:
 /WhataBotz_SuperDev/
 
 Alguém com dúvidas?
-Consulte: INDEX.md - FAQ
+Consulte: .sec/archive/index-legacy.md - FAQ
 
 ---
 Auditor: GitHub Copilot (DevSecOps)

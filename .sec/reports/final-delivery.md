@@ -14,21 +14,21 @@
 ### 🎯 Início Rápido
 | Arquivo | Propósito | Ler Quando |
 |:---|:---|:---|
-| **[START_HERE.md](START_HERE.md)** | 🎯 Visão geral executiva | Agora |
-| **[.sec/QUICK_START.md](.sec/QUICK_START.md)** | ⚡ Guia de 30 minutos | Depois de START_HERE |
-| **[.sec/FILE_STRUCTURE.md](.sec/FILE_STRUCTURE.md)** | 📁 Mapa de arquivos | Quando procurar algo |
+| **[.sec/implementation/start-here.md](../implementation/start-here.md)** | 🎯 Visão geral executiva | Agora |
+| **[.sec/guides/quick-start.md](../guides/quick-start.md)** | ⚡ Guia de 30 minutos | Depois de START_HERE |
+| **[.sec/architecture/file-structure.md](../architecture/file-structure.md)** | 📁 Mapa de arquivos | Quando procurar algo |
 
 ### 📋 Planos Detalhados
 | Arquivo | Propósito | Ler Quando |
 |:---|:---|:---|
-| **[.sec/IMPLEMENTACAO_DEVSECOPS_BARBER.md](.sec/IMPLEMENTACAO_DEVSECOPS_BARBER.md)** | 📊 Plano 20 dias (5000+ linhas) | Início de cada fase |
-| **[DEVSECOPS_SUMMARY.md](DEVSECOPS_SUMMARY.md)** | 📈 Resumo visual com fases | Acompanhamento geral |
+| **[.sec/implementation/devsecops-barber-implementation.md](../implementation/devsecops-barber-implementation.md)** | 📊 Plano 20 dias (5000+ linhas) | Início de cada fase |
+| **[.sec/reports/devsecops-summary.md](./devsecops-summary.md)** | 📈 Resumo visual com fases | Acompanhamento geral |
 
 ### 📖 Referência & Segurança
 | Arquivo | Propósito | Ler Quando |
 |:---|:---|:---|
-| **[.sec/DevSecOps Security Base Guide.md](.sec/DevSecOps%20Security%20Base%20Guide.md)** | 🛡️ Princípios DevSecOps | Dúvidas técnicas |
-| **[.sec/SECURITY_AUDIT_REPORT.md](.sec/SECURITY_AUDIT_REPORT.md)** | 🔍 Análise de vulnerabilidades | Entender riscos |
+| **[.sec/guides/devsecops-security-base-guide.md](../guides/devsecops-security-base-guide.md)** | 🛡️ Princípios DevSecOps | Dúvidas técnicas |
+| **[.sec/reports/security-audit-report.md](./security-audit-report.md)** | 🔍 Análise de vulnerabilidades | Entender riscos |
 
 ---
 
@@ -126,8 +126,8 @@
 ## 🎯 O QUE VOCÊ PODE FAZER AGORA
 
 ### Imediato (Hoje)
-- ✅ Ler `START_HERE.md` (15 min)
-- ✅ Ler `.sec/QUICK_START.md` (30 min)
+- ✅ Ler `.sec/implementation/start-here.md` (15 min)
+- ✅ Ler `.sec/guides/quick-start.md` (30 min)
 - ✅ Gerar secrets com OpenSSL (30 min)
 - ✅ Configurar `.env` (30 min)
 - ✅ Rodar `envValidation.js` (5 min)
@@ -152,27 +152,27 @@
 
 ### Para Desenvolvedores
 ```
-1. START_HERE.md (15 min)
-2. .sec/QUICK_START.md (30 min)
-3. .sec/FILE_STRUCTURE.md (10 min)
-4. .sec/IMPLEMENTACAO_DEVSECOPS_BARBER.md - Phase 1 (1h)
+1. .sec/implementation/start-here.md (15 min)
+2. .sec/guides/quick-start.md (30 min)
+3. .sec/architecture/file-structure.md (10 min)
+4. .sec/implementation/devsecops-barber-implementation.md - Phase 1 (1h)
 5. Começar implementação
 ```
 
 ### Para Gerentes/Líderes
 ```
-1. START_HERE.md (15 min)
-2. DEVSECOPS_SUMMARY.md (10 min)
-3. .sec/SECURITY_AUDIT_REPORT.md - Executivo (20 min)
-4. Acompanhar .sec/IMPLEMENTACAO_DEVSECOPS_BARBER.md - Timeline
+1. .sec/implementation/start-here.md (15 min)
+2. .sec/reports/devsecops-summary.md (10 min)
+3. .sec/reports/security-audit-report.md - Executivo (20 min)
+4. Acompanhar .sec/implementation/devsecops-barber-implementation.md - Timeline
 ```
 
 ### Para DevOps/SRE
 ```
-1. .sec/FILE_STRUCTURE.md (10 min)
+1. .sec/architecture/file-structure.md (10 min)
 2. docker-compose.yml (modificações necessárias)
-3. .sec/DEVSECOPS_GUARD_SETUP.md (pre-commit hooks)
-4. Phase 4 & 5 em .sec/IMPLEMENTACAO_DEVSECOPS_BARBER.md
+3. .sec/.sec/hardening/devsecops-guard-setup.md (pre-commit hooks)
+4. Phase 4 & 5 em .sec/implementation/devsecops-barber-implementation.md
 ```
 
 ---
@@ -182,8 +182,8 @@
 ### Passo 1: Leitura (30 min)
 ```bash
 # Abrir estes arquivos (na ordem)
-1. cat START_HERE.md
-2. cat .sec/QUICK_START.md
+1. cat .sec/implementation/start-here.md
+2. cat .sec/guides/quick-start.md
 ```
 
 ### Passo 2: Setup (1h)
@@ -293,9 +293,9 @@ Ao seguir este plano, você vai aprender:
 ## 📞 SUPORTE
 
 ### Documentação Interna
-- 🔗 `.sec/DevSecOps Security Base Guide.md` - Princípios técnicos
-- 🔗 `.sec/SECURITY_AUDIT_REPORT.md` - Detalhes de vulnerabilidades
-- 🔗 `.sec/IMPLEMENTACAO_DEVSECOPS_BARBER.md` - Implementação passo-a-passo
+- 🔗 `.sec/guides/devsecops-security-base-guide.md` - Princípios técnicos
+- 🔗 `.sec/reports/security-audit-report.md` - Detalhes de vulnerabilidades
+- 🔗 `.sec/implementation/devsecops-barber-implementation.md` - Implementação passo-a-passo
 
 ### Referências Externas
 - 🔗 [OWASP Top 10](https://owasp.org/www-project-top-ten/)
@@ -316,15 +316,15 @@ Você agora tem:
 5. ✅ **Suporte técnico** incluso
 
 ### Próximo Passo
-🚀 **Abra [START_HERE.md](START_HERE.md) agora!**
+🚀 **Abra [.sec/implementation/start-here.md](../implementation/start-here.md) agora!**
 
 ---
 
 ## 📋 CHECKLIST FINAL
 
 - [ ] Li este documento
-- [ ] Abri START_HERE.md
-- [ ] Li .sec/QUICK_START.md
+- [ ] Abri .sec/implementation/start-here.md
+- [ ] Li .sec/guides/quick-start.md
 - [ ] Preparei meu ambiente
 - [ ] Configurei .env
 - [ ] Validei com envValidation.js
@@ -340,4 +340,4 @@ Se tudo está ✅, você está 100% pronto para começar!
 
 ---
 
-### 🚀 COMECE AGORA: [START_HERE.md](START_HERE.md)
+### 🚀 COMECE AGORA: [.sec/implementation/start-here.md](../implementation/start-here.md)

@@ -27,7 +27,7 @@
 
 ## 1. Secrets Exposed in Frontend Bundle
 
-**Arquivo:** [frontend/src/api.js](frontend/src/api.js#L4)  
+**Arquivo:** [frontend/src/api.js](../../frontend/src/api.js#L4)  
 **Severidade:** 🔴 CRITICAL  
 **Vector:** Credential Exposure via VITE_API_KEY  
 **Impacto:** Acesso não-autorizado à API administrativa  
@@ -58,7 +58,7 @@ Reutiliza em requisições arbitrárias → Controle total da API
 
 ## 2. Database Password Hardcoded in Code
 
-**Arquivo:** [api/src/server.js](api/src/server.js#L40-L45)  
+**Arquivo:** [api/src/server.js](../../api/src/server.js#L40-L45)  
 **Severidade:** 🔴 CRITICAL  
 **Vector:** Hardcoded Credentials  
 **Impacto:** Acesso de leitura/escrita irrestrito ao banco  
@@ -89,7 +89,7 @@ const pool = new Pool({
 
 ## 3. API Keys Exposed in .env (Repository)
 
-**Arquivo:** [.env](../../.env)  
+**Arquivo:** [.env](../../../../.env)  
 **Severidade:** 🔴 CRITICAL  
 **Vector:** Secret Scanning Failure  
 **Impacto:** Roubo de credenciais de terceiros (OpenRouter, etc.)  
@@ -121,9 +121,9 @@ testa chave → sucesso → spam/abuso → billing
 ## 1. SQL Injection via Dynamic Query Construction
 
 **Arquivos:**  
-- [api/src/server.js](api/src/server.js#L153-L165)
-- [api/src/server.js](api/src/server.js#L536-L554)
-- [api/src/server.js](api/src/server.js#L604-L622)
+- [api/src/server.js](../../api/src/server.js#L153-L165)
+- [api/src/server.js](../../api/src/server.js#L536-L554)
+- [api/src/server.js](../../api/src/server.js#L604-L622)
 
 **Severidade:** 🟠 HIGH  
 **Vector:** SQL Injection (String Concatenation)  
@@ -167,7 +167,7 @@ query += ` AND status = '${status}'`; // CRITICAL injection point
 
 ## 2. Weak Prompt Injection Detection
 
-**Arquivo:** [robo-exemplo.bkp](robo-exemplo.bkp) - linhas ~165-170  
+**Arquivo:** `robo-exemplo.bkp` - linhas ~165-170  
 **Severidade:** 🟠 HIGH  
 **Vector:** Prompt Injection / LLM Poisoning  
 **Impacto:** Bypass de system prompt, exfiltração de dados, abuso de tools  
@@ -259,7 +259,7 @@ Controla bot WhatsApp com credenciais roubadas
 
 ## 4. Insecure Docker Command Execution
 
-**Arquivo:** [api/src/server.js](api/src/server.js#L460-L490)  
+**Arquivo:** [api/src/server.js](../../api/src/server.js#L460-L490)  
 **Severidade:** 🟠 HIGH  
 **Vector:** Command Injection via Unsanitized Action Parameter  
 **Impacto:** RCE (Remote Code Execution) no container host  
@@ -298,7 +298,7 @@ app.post('/api/system/control', async (req, res) => {
 
 ## 1. Missing Input Validation in Frontend
 
-**Arquivo:** [frontend/src/pages/Leads.jsx](frontend/src/pages) (não fornecido, mas inferível)  
+**Arquivo:** [frontend/src/pages/Leads.jsx](../../frontend/src/pages) (não fornecido, mas inferível)  
 **Severidade:** 🟡 MEDIUM  
 **Vector:** XSS / Input validation failure  
 **Impacto:** DOM manipulation, session steal via localStorage  
@@ -311,7 +311,7 @@ app.post('/api/system/control', async (req, res) => {
 
 ## 2. CSP Headers Too Permissive
 
-**Arquivo:** [api/src/server.js](api/src/server.js#L11-L30)  
+**Arquivo:** [api/src/server.js](../../api/src/server.js#L11-L30)  
 **Severidade:** 🟡 MEDIUM  
 **Detalhes:**
 ```javascript
@@ -322,7 +322,7 @@ styleSrc: ["'self'", "'unsafe-inline'"],  // ⚠️ unsafe-inline = XSS vector
 
 ## 3. SSRF Risk via Metadata Endpoints
 
-**Arquivo:** [api/src/server.js](api/src/server.js#L700+) - Fetch/Axios calls  
+**Arquivo:** [api/src/server.js](../../api/src/server.js#L700+) - Fetch/Axios calls  
 **Severidade:** 🟡 MEDIUM  
 **Recomendação:** Validar todas as URLs contra allowlist de domínios
 
@@ -330,7 +330,7 @@ styleSrc: ["'self'", "'unsafe-inline'"],  // ⚠️ unsafe-inline = XSS vector
 
 ## 4. Rate Limiting Genéricas (Não por Endpoint)
 
-**Arquivo:** [api/src/server.js](api/src/server.js#L35-L45)  
+**Arquivo:** [api/src/server.js](../../api/src/server.js#L35-L45)  
 **Severidade:** 🟡 MEDIUM  
 **Detalhes:** Limite global de 2000 req/15min é alto para operações críticas
 
@@ -350,7 +350,7 @@ styleSrc: ["'self'", "'unsafe-inline'"],  // ⚠️ unsafe-inline = XSS vector
 
 ## 1. Cache Invalidation Strategy Missing
 
-**Arquivo:** [robo-exemplo.bkp](robo-exemplo.bkp) - NodeCache config  
+**Arquivo:** `robo-exemplo.bkp` - NodeCache config  
 **Severidade:** 🔵 LOW  
 **Recomendação:** Implementar cache versioning ou TTL granular
 
@@ -358,7 +358,7 @@ styleSrc: ["'self'", "'unsafe-inline'"],  // ⚠️ unsafe-inline = XSS vector
 
 ## 2. Error Messages Too Verbose
 
-**Arquivo:** [api/src/server.js](api/src/server.js) - múltiplos `.catch()`  
+**Arquivo:** [api/src/server.js](../../api/src/server.js) - múltiplos `.catch()`  
 **Severidade:** 🔵 LOW  
 **Recomendação:** Logs detalham internamente, retornar genérico ao cliente
 
@@ -532,4 +532,3 @@ Data Return
 Auditor: DevSecOps Security Agent (ShadowSec)  
 Data: 25/05/2026  
 Hash: [Verificação de integridade do documento]
-

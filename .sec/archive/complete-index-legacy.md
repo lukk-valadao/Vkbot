@@ -424,7 +424,7 @@ Se tudo ✅, você está 100% pronto!
 ✅ Exemplos funcionais  
 
 ### Próximo Passo
-🚀 **Abra: [START_HERE.md](../START_HERE.md)**
+🚀 **Abra: [START_HERE.md](../implementation/start-here.md)**
 
 ---
 

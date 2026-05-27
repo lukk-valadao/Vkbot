@@ -71,4 +71,4 @@ Produce a markdown report with these sections:
 - Verify whether the AI Bridge can be tricked into providing the activation menu without payment confirmation.
 
 ## Example agent request
-"Audit this repository using ANTIGRAVITY.md. Start with API, auth, secrets, and AI integration surfaces. Run the scanner, review the top findings manually, and generate SECURITY_AUDIT_REPORT.md."
+"Audit this repository using ANTIGRAVITY.md. Start with API, auth, secrets, and AI integration surfaces. Run the scanner, review the top findings manually, and generate .sec/reports/security-audit-report.md."

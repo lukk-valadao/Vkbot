@@ -18,12 +18,12 @@
 ### 2. **Documentação de Produção** ✅
 ```
 .sec/
-├── IMPLEMENTACAO_DEVSECOPS_BARBER.md    [Plano 20 dias detalhado]
-├── QUICK_START.md                        [Guia rápido início]
-├── FILE_STRUCTURE.md                     [Arquivos + checklist]
-├── DevSecOps Security Base Guide.md      [Princípios DevSecOps]
-├── SECURITY_AUDIT_REPORT.md              [Análise técnica]
-└── DEVSECOPS_GUARD_SETUP.md              [Pre-commit hooks]
+├── .sec/implementation/devsecops-barber-implementation.md    [Plano 20 dias detalhado]
+├── .sec/guides/quick-start.md                        [Guia rápido início]
+├── .sec/architecture/file-structure.md                     [Arquivos + checklist]
+├── .sec/guides/devsecops-security-base-guide.md      [Princípios DevSecOps]
+├── .sec/reports/security-audit-report.md              [Análise técnica]
+└── .sec/hardening/devsecops-guard-setup.md              [Pre-commit hooks]
 ```
 
 ### 3. **Código Seguro Pronto** ✅
@@ -103,9 +103,9 @@ Dia 20: Score 8/10 (0 críticas, 0 high)
 ### Passo 1: Leitura (30 min)
 ```bash
 # Abrir e ler (na ordem)
-1. DEVSECOPS_SUMMARY.md
-2. .sec/QUICK_START.md
-3. .sec/FILE_STRUCTURE.md
+1. .sec/reports/devsecops-summary.md
+2. .sec/guides/quick-start.md
+3. .sec/architecture/file-structure.md
 ```
 
 ### Passo 2: Setup (1h)
@@ -200,9 +200,9 @@ cd api && node -e "require('./src/config/envValidation').validateEnvironment()"
 ## 📞 SUPORTE & REFERÊNCIA
 
 ### Documentação Local
-- 📄 `.sec/DevSecOps Security Base Guide.md` - Princípios
-- 📄 `.sec/SECURITY_AUDIT_REPORT.md` - Vulnerabilidades
-- 📄 `.sec/IMPLEMENTACAO_DEVSECOPS_BARBER.md` - Implementação
+- 📄 `.sec/guides/devsecops-security-base-guide.md` - Princípios
+- 📄 `.sec/reports/security-audit-report.md` - Vulnerabilidades
+- 📄 `.sec/implementation/devsecops-barber-implementation.md` - Implementação
 
 ### Padrões Externos
 - 🔗 [OWASP Top 10](https://owasp.org/www-project-top-ten/)
@@ -220,7 +220,7 @@ cd api && node -e "require('./src/config/envValidation').validateEnvironment()"
 
 ```
 ✅ 14:00 - Você lê este documento
-✅ 14:30 - Você lê QUICK_START.md
+✅ 14:30 - Você lê .sec/guides/quick-start.md
 ✅ 15:00 - Você gera secrets
 ✅ 15:30 - Você configura .env
 ✅ 16:00 - Você roda envValidation.js
@@ -235,7 +235,7 @@ cd api && node -e "require('./src/config/envValidation').validateEnvironment()"
 ## 📊 CHECKLIST FINAL
 
 - [ ] Li todo este documento
-- [ ] Li `.sec/QUICK_START.md`
+- [ ] Li `.sec/guides/quick-start.md`
 - [ ] Identifiquei todos os arquivos criados
 - [ ] Entendo a arquitetura segura
 - [ ] Conheço o timeline de 20 dias
@@ -258,7 +258,7 @@ Se tudo está marcado ✅, você está pronto para começar!
 ## 📞 PERGUNTAS FREQUENTES
 
 **P: Por onde começo?**  
-R: Leia `DEVSECOPS_SUMMARY.md` e depois `.sec/QUICK_START.md`
+R: Leia `.sec/reports/devsecops-summary.md` e depois `.sec/guides/quick-start.md`
 
 **P: Quanto tempo leva?**  
 R: 20 dias com 2-3h/dia dedicadas à implementação
@@ -267,7 +267,7 @@ R: 20 dias com 2-3h/dia dedicadas à implementação
 R: Não recomendado. Siga fase-por-fase para evitar problemas
 
 **P: E se eu tiver dúvidas?**  
-R: Consulte `.sec/DevSecOps Security Base Guide.md` ou `.sec/SECURITY_AUDIT_REPORT.md`
+R: Consulte `.sec/guides/devsecops-security-base-guide.md` ou `.sec/reports/security-audit-report.md`
 
 **P: Preciso saber tudo de DevSecOps?**  
 R: Não. Siga os passos. Você aprenderá no caminho
@@ -279,4 +279,4 @@ R: Não. Siga os passos. Você aprenderá no caminho
 **Status:** 🟢 **PRONTO PARA COMEÇAR**  
 **Data:** 26 de maio de 2026
 
-## 🚀 VÁ PARA: [.sec/QUICK_START.md](.sec/QUICK_START.md)
+## 🚀 VÁ PARA: [.sec/guides/quick-start.md](../guides/quick-start.md)

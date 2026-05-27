@@ -12,9 +12,9 @@
 
 | Arquivo | Propósito | Ação |
 |:---|:---|:---|
-| [.sec/IMPLEMENTACAO_DEVSECOPS_BARBER.md](.sec/IMPLEMENTACAO_DEVSECOPS_BARBER.md) | 📋 Plano 20 dias detalhado | Seguir fase-por-fase |
-| [.sec/QUICK_START.md](.sec/QUICK_START.md) | ⚡ Guia rápido de início | Começar hoje |
-| [.sec/INDEX.md](.sec/INDEX.md) | 🗺️ Mapa de navegação | Consultar quando perder-se |
+| [Plano DevSecOps Barber](../implementation/devsecops-barber-implementation.md) | 📋 Plano 20 dias detalhado | Seguir fase-por-fase |
+| [Quick Start](../guides/quick-start.md) | ⚡ Guia rápido de início | Começar hoje |
+| [Índice legado](../archive/index-legacy.md) | 🗺️ Mapa de navegação histórico | Consultar contexto antigo |
 
 ### Código de Segurança Implementado
 
@@ -154,7 +154,7 @@
 ### DIA 1 (Hoje)
 ```bash
 # 1. Ler documentação rápida
-cat .sec/QUICK_START.md
+cat .sec/guides/quick-start.md
 
 # 2. Rotacionar secrets
 openssl rand -base64 32  # JWT_SECRET
@@ -209,9 +209,9 @@ cd api && node -e "require('./src/config/envValidation').validateEnvironment()"
 ## 📚 DOCUMENTAÇÃO DE REFERÊNCIA
 
 ### Dentro deste Projeto
-- [IMPLEMENTACAO_DEVSECOPS_BARBER.md](.sec/IMPLEMENTACAO_DEVSECOPS_BARBER.md) - Plano completo
-- [QUICK_START.md](.sec/QUICK_START.md) - Guia rápido
-- [DevSecOps Security Base Guide.md](.sec/DevSecOps%20Security%20Base%20Guide.md) - Princípios
+- [.sec/implementation/devsecops-barber-implementation.md](../implementation/devsecops-barber-implementation.md) - Plano completo
+- [.sec/guides/quick-start.md](../guides/quick-start.md) - Guia rápido
+- [.sec/guides/devsecops-security-base-guide.md](../guides/devsecops-security-base-guide.md) - Princípios
 
 ### Ferramentas & Tecnologias
 - [Zod Documentation](https://zod.dev) - Input validation
@@ -223,7 +223,7 @@ cd api && node -e "require('./src/config/envValidation').validateEnvironment()"
 
 ## ✅ CHECKLIST: FIM DO DIA 1
 
-- [ ] Li QUICK_START.md
+- [ ] Li .sec/guides/quick-start.md
 - [ ] Copiei .env.example para .env
 - [ ] Gerei secrets fortes
 - [ ] npm install de dependências
@@ -243,7 +243,7 @@ Você agora tem:
 - ✅ **Referência** rápida para cada componente
 
 ### Próxima Ação
-Leia [.sec/QUICK_START.md](.sec/QUICK_START.md) e comece Fase 0 hoje.
+Leia [.sec/guides/quick-start.md](../guides/quick-start.md) e comece Fase 0 hoje.
 
 ---
 

@@ -94,12 +94,12 @@ git push --force-with-lease origin main  # ⚠️ Force push com cuidado
 
 | Documento | Propósito | Ação |
 |:---|:---|:---|
-| **SECURITY_AUDIT_REPORT.md** | Auditoria completa com detalhes técnicos | 📖 Ler para entender riscos |
+| **.sec/reports/security-audit-report.md** | Auditoria completa com detalhes técnicos | 📖 Ler para entender riscos |
 | **REFACTORING_PLAN.md** | Plano de 20 dias com fases testáveis | 📋 Seguir passo-a-passo |
-| **DEVSECOPS_GUARD_SETUP.md** | Setup de pre-commit security hooks | 🚀 Implementar após Fase 1 |
+| **.sec/hardening/devsecops-guard-setup.md** | Setup de pre-commit security hooks | 🚀 Implementar após Fase 1 |
 | **Este arquivo** | Resumo e guia rápido | ⚡ Referência rápida |
 
-**→ COMECE LENDO:** `SECURITY_AUDIT_REPORT.md` (10min)  
+**→ COMECE LENDO:** `.sec/reports/security-audit-report.md` (10min)  
 **→ DEPOIS EXECUTE:** `REFACTORING_PLAN.md` Fase 0-1 (hoje)
 
 ---
@@ -133,7 +133,7 @@ DEPLOY: Liberado para produção segura
 
 ## PRÉ-REFATORAÇÃO (Hoje)
 
-- [ ] Leitura de SECURITY_AUDIT_REPORT.md
+- [ ] Leitura de .sec/reports/security-audit-report.md
 - [ ] Rotação de secrets completada
 - [ ] .env removido do Git history
 - [ ] Verificação de exposição em GitHub/DockerHub
@@ -180,7 +180,7 @@ DEPLOY: Liberado para produção segura
 ### Passo 1: Ler auditoria (10 min)
 ```bash
 # Abrir em VS Code
-code SECURITY_AUDIT_REPORT.md
+code .sec/reports/security-audit-report.md
 ```
 
 ### Passo 2: Rotação de secrets (30 min)
@@ -219,13 +219,13 @@ code SECURITY_AUDIT_REPORT.md
 Se algo não ficar claro:
 
 1. **Dúvida sobre vulnerabilidade?**  
-   → Consultar `SECURITY_AUDIT_REPORT.md` (seção relevante)
+   → Consultar `.sec/reports/security-audit-report.md` (seção relevante)
 
 2. **Dúvida sobre implementação?**  
    → Consultar `REFACTORING_PLAN.md` (fase relevante)
 
 3. **Problema durante código?**  
-   → Consultar `DEVSECOPS_GUARD_SETUP.md` (troubleshooting)
+   → Consultar `.sec/hardening/devsecops-guard-setup.md` (troubleshooting)
 
 4. **Precisa help estruturado?**  
    → Chamar auditor novamente com contexto
@@ -234,7 +234,7 @@ Se algo não ficar claro:
 
 # ✅ PRÓXIMO PASSO
 
-**👉 Vá para: `SECURITY_AUDIT_REPORT.md` e leia "RESUMO EXECUTIVO DE RISCO"**
+**👉 Vá para: `.sec/reports/security-audit-report.md` e leia "RESUMO EXECUTIVO DE RISCO"**
 
 Depois de entender os riscos, volta aqui e siga **Passo 1-4** acima.
 

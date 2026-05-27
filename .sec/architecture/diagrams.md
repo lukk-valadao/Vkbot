@@ -312,7 +312,7 @@ gitGraph
     commit id: "Initial state (14 vulns)"
     
     branch security/pre-audit
-    commit id: "Add SECURITY_AUDIT_REPORT.md"
+    commit id: "Add .sec/reports/security-audit-report.md"
     
     branch security/phase-1
     checkout security/phase-1

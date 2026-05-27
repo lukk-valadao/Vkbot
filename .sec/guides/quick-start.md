@@ -290,7 +290,7 @@ npm audit --audit-level=high
 
 ## 📖 Documentação Completa
 
-Para detalhes completos, ver: `.sec/IMPLEMENTACAO_DEVSECOPS_BARBER.md`
+Para detalhes completos, ver: `.sec/implementation/devsecops-barber-implementation.md`
 
 ---
 

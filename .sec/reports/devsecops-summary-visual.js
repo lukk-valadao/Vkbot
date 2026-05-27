@@ -45,19 +45,19 @@ print(`
 
 // Documentação
 section('📚 DOCUMENTAÇÃO CRIADA (10 arquivos)');
-print(`✅ .sec/IMPLEMENTACAO_DEVSECOPS_BARBER.md (5000+ linhas)`, 'green');
+print(`✅ .sec/implementation/devsecops-barber-implementation.md (5000+ linhas)`, 'green');
 print(`   └─ Plano de 20 dias, 5 fases, detalhado passo-a-passo`);
-print(`✅ START_HERE.md`, 'green');
+print(`✅ .sec/implementation/start-here.md`, 'green');
 print(`   └─ Início executivo, comece aqui em 15 minutos`);
-print(`✅ ENTREGA_FINAL.md`, 'green');
+print(`✅ .sec/reports/final-delivery.md`, 'green');
 print(`   └─ Resumo completo do que foi entregue`);
-print(`✅ DEVSECOPS_SUMMARY.md`, 'green');
+print(`✅ .sec/reports/devsecops-summary.md`, 'green');
 print(`   └─ Visão geral com diagramas e timeline`);
-print(`✅ .sec/QUICK_START.md`, 'green');
+print(`✅ .sec/guides/quick-start.md`, 'green');
 print(`   └─ Guia rápido de 30 minutos`);
-print(`✅ .sec/FILE_STRUCTURE.md`, 'green');
+print(`✅ .sec/architecture/file-structure.md`, 'green');
 print(`   └─ Mapa de arquivos e estrutura`);
-print(`✅ .sec/ÍNDICE_COMPLETO.md`, 'green');
+print(`✅ .sec/.sec/archive/complete-index-legacy.md`, 'green');
 print(`   └─ Índice master de todos documentos`);
 
 // Código
@@ -133,8 +133,8 @@ phases.forEach((p) => {
 // Próximos Passos
 section('🚀 PRÓXIMOS PASSOS');
 print(`\n1️⃣  AGORA (30 min):`, 'bright');
-print(`   cat START_HERE.md`);
-print(`   cat .sec/QUICK_START.md`);
+print(`   cat .sec/implementation/start-here.md`);
+print(`   cat .sec/guides/quick-start.md`);
 
 print(`\n2️⃣  DEPOIS (1h):`, 'bright');
 print(`   cp .env.example .env`);
@@ -146,7 +146,7 @@ print(`\n3️⃣  VALIDAR (5 min):`, 'bright');
 print(`   cd api && node -e "require('./src/config/envValidation').validateEnvironment()"`);
 
 print(`\n4️⃣  COMEÇAR FASE 1:`, 'bright');
-print(`   Seguir: .sec/IMPLEMENTACAO_DEVSECOPS_BARBER.md`);
+print(`   Seguir: .sec/implementation/devsecops-barber-implementation.md`);
 
 // Métricas
 section('📊 MÉTRICAS');
@@ -185,8 +185,8 @@ print(`   └─ Escalável & Maintível`);
 // Checklist
 section('✅ CHECKLIST DE INÍCIO');
 const checklist = [
-  '[ ] Li START_HERE.md',
-  '[ ] Li .sec/QUICK_START.md',
+  '[ ] Li .sec/implementation/start-here.md',
+  '[ ] Li .sec/guides/quick-start.md',
   '[ ] Copiei .env.example para .env',
   '[ ] Gerei JWT_SECRET',
   '[ ] Gerei DB_PASSWORD',
@@ -206,7 +206,7 @@ print(`${'═'.repeat(60)}`, 'bright');
 print(``, 'bright');
 print(`                    ✨ VOCÊ ESTÁ PRONTO! ✨                      `, 'bright');
 print(``, 'bright');
-print(`            Abra: START_HERE.md para começar agora!              `, 'bright');
+print(`            Abra: .sec/implementation/start-here.md para começar agora!              `, 'bright');
 print(``, 'bright');
 print(`                  Score: 3/10 → 8/10 em 20 dias!                `, 'bright');
 print(``, 'bright');

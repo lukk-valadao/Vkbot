@@ -903,5 +903,5 @@ Date: ___/___/___
 
 ---
 
-**Next Step:** Setup [DEVSECOPS_GUARD_SETUP.md](DEVSECOPS_GUARD_SETUP.md) to automate security checks!
+**Next Step:** Setup [.sec/hardening/devsecops-guard-setup.md](../hardening/devsecops-guard-setup.md) to automate security checks!
 

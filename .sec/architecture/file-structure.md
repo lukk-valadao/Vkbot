@@ -3,21 +3,23 @@
 ```
 barber-main/
 │
-├── 📄 DEVSECOPS_SUMMARY.md ⭐ (START HERE)
-│   └─ Resumo visual de tudo que foi criado
+├── README.md
+│   └─ Visão geral profissional do projeto
 │
 ├── .sec/ (DevSecOps Documentation)
-│   ├── IMPLEMENTACAO_DEVSECOPS_BARBER.md ⭐ (Plano 20 dias)
-│   ├── QUICK_START.md ⭐ (Guia rápido)
-│   ├── DevSecOps Security Base Guide.md (Princípios)
-│   ├── SECURITY_AUDIT_REPORT.md (Análise de vuln.)
-│   ├── DEVSECOPS_GUARD_SETUP.md (Pre-commit hooks)
-│   ├── INDEX.md (Mapa de navegação)
-│   └── ...outros documentos
+│   ├── README.md ⭐ (Mapa principal)
+│   ├── implementation/ (Plano e histórico de implementação)
+│   ├── guides/ (Guias práticos e baseline)
+│   ├── reports/ (Auditorias, sumários e entregas)
+│   ├── hardening/ (Guardrails e pre-commit)
+│   ├── tests/ (Checklists e validações)
+│   ├── architecture/ (Diagramas e estrutura)
+│   ├── audit/ (Playbooks e materiais do auditor)
+│   └── archive/ (Documentos legados preservados)
 │
 ├── .agent/ (Security Auditor)
 │   └── security-auditor-antigravity/
-│       └── ...audit templates
+│       └── scripts e package do auditor
 │
 ├── api/
 │   ├── src/
@@ -85,7 +87,6 @@ barber-main/
 ├── .gitignore ✅ (Atualizado)
 ├── .env ⚠️ (NUNCA COMMIT - configure localmente)
 ├── util.sh
-├── LEIA-ME_UBUNTU.md
 └── ...outros
 ```
 
@@ -166,8 +167,8 @@ client.on('message', async (message) => {
 ## 🔍 CHECKLIST DE ARQUIVOS
 
 ### ✅ Criados
-- [x] `.sec/IMPLEMENTACAO_DEVSECOPS_BARBER.md`
-- [x] `.sec/QUICK_START.md`
+- [x] `.sec/implementation/devsecops-barber-implementation.md`
+- [x] `.sec/guides/quick-start.md`
 - [x] `api/src/config/envValidation.js`
 - [x] `api/src/middleware/authMiddleware.js`
 - [x] `api/src/middleware/validationMiddleware.js`
@@ -179,7 +180,7 @@ client.on('message', async (message) => {
 - [x] `bot/src/handlers/promptGuardIntegration.js`
 - [x] `.env.example` (atualizado)
 - [x] `.gitignore` (atualizado)
-- [x] `DEVSECOPS_SUMMARY.md`
+- [x] `.sec/reports/devsecops-summary.md`
 
 ### 📝 A Modificar
 - [ ] `api/src/server.js` - Integrar auth, validação
@@ -200,20 +201,20 @@ client.on('message', async (message) => {
 ## 🎓 COMO USAR ESTES ARQUIVOS
 
 ### Para Desenvolvedores
-1. Leia `DEVSECOPS_SUMMARY.md` (5 min)
-2. Leia `.sec/QUICK_START.md` (15 min)
-3. Abra `.sec/IMPLEMENTACAO_DEVSECOPS_BARBER.md` (Phase 1)
+1. Leia `.sec/reports/devsecops-summary.md` (5 min)
+2. Leia `.sec/guides/quick-start.md` (15 min)
+3. Abra `.sec/implementation/devsecops-barber-implementation.md` (Phase 1)
 4. Siga as instruções passo-a-passo
-5. Refira `.sec/DevSecOps Security Base Guide.md` para princípios
+5. Refira `.sec/guides/devsecops-security-base-guide.md` para princípios
 
 ### Para Líderes
-1. Leia `DEVSECOPS_SUMMARY.md`
-2. Acompanhe `IMPLEMENTACAO_DEVSECOPS_BARBER.md` - cronograma
-3. Revise vulnerabilidades em `.sec/SECURITY_AUDIT_REPORT.md`
+1. Leia `.sec/reports/devsecops-summary.md`
+2. Acompanhe `.sec/implementation/devsecops-barber-implementation.md` - cronograma
+3. Revise vulnerabilidades em `.sec/reports/security-audit-report.md`
 
 ### Para DevOps/SRE
 1. Foco em `docker-compose.yml` (Phase 0)
-2. Leia `.sec/DEVSECOPS_GUARD_SETUP.md` (Pre-commit hooks)
+2. Leia `.sec/.sec/hardening/devsecops-guard-setup.md` (Pre-commit hooks)
 3. Prepare CI/CD pipeline (Phase 5)
 
 ---
@@ -289,9 +290,9 @@ cd api && node -e "require('./src/config/envValidation').validateEnvironment()" 
 ## 📞 SUPORTE
 
 ### Dúvidas?
-1. Leia `.sec/DevSecOps Security Base Guide.md` (Princípios)
-2. Consulte `.sec/SECURITY_AUDIT_REPORT.md` (Detalhes)
-3. Veja `DEVSECOPS_SUMMARY.md` (Visão geral)
+1. Leia `.sec/guides/devsecops-security-base-guide.md` (Princípios)
+2. Consulte `.sec/reports/security-audit-report.md` (Detalhes)
+3. Veja `.sec/reports/devsecops-summary.md` (Visão geral)
 
 ### Erros?
 1. Verifique `.env` com `.env.example`

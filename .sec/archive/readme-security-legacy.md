@@ -51,7 +51,7 @@ Este diretório agora contém uma **documentação de segurança completa** e es
 3. **Session WhatsApp unencrypted** (.wwebjs_auth exposto)
 4. **Command injection risk** (exec() sem sanitização)
 
-**→ Ver:** [SECURITY_AUDIT_REPORT.md](SECURITY_AUDIT_REPORT.md)
+**→ Ver:** [SECURITY_AUDIT_REPORT.md](../reports/security-audit-report.md)
 
 ---
 
@@ -219,7 +219,7 @@ Repetir mesmo padrão com cada fase subsequente
 
 ### Checklist Diária
 
-Usar: [DAILY_CHECKLIST.md](DAILY_CHECKLIST.md)
+Usar: [DAILY_CHECKLIST.md](../tests/daily-checklist.md)
 
 ```bash
 # Antes de cada commit
@@ -231,14 +231,14 @@ npm audit            # Dependency check
 ### Checklist de Fase
 
 Cada fase tem validação incluída em:
-- [REFACTORING_PLAN.md](REFACTORING_PLAN.md)
-- [DAILY_CHECKLIST.md](DAILY_CHECKLIST.md)
+- [REFACTORING_PLAN.md](../implementation/devsecops-barber-implementation.md)
+- [DAILY_CHECKLIST.md](../tests/daily-checklist.md)
 
 ### Checklist Pre-Deploy
 
 Executar antes de produção:
-- [SECURITY_QUICK_START.md](SECURITY_QUICK_START.md) - Security Checklist
-- [DAILY_CHECKLIST.md](DAILY_CHECKLIST.md) - Phase 5 Checklist
+- [SECURITY_QUICK_START.md](../guides/security-quick-start.md) - Security Checklist
+- [DAILY_CHECKLIST.md](../tests/daily-checklist.md) - Phase 5 Checklist
 
 ---
 
@@ -246,7 +246,7 @@ Executar antes de produção:
 
 Após Fase 1, implementar:
 
-**[DEVSECOPS_GUARD_SETUP.md](DEVSECOPS_GUARD_SETUP.md)**
+**[DEVSECOPS_GUARD_SETUP.md](../hardening/devsecops-guard-setup.md)**
 
 ```bash
 # Setup (1x)
@@ -281,19 +281,19 @@ npx husky install
 Diferentes seções para diferentes públicos:
 
 ### Nível 1: Entender o Risco
-- [SECURITY_QUICK_START.md](SECURITY_QUICK_START.md)
+- [SECURITY_QUICK_START.md](../guides/security-quick-start.md)
 
 ### Nível 2: Arquitetura
-- [DIAGRAMS.md](DIAGRAMS.md)
+- [DIAGRAMS.md](../architecture/diagrams.md)
 
 ### Nível 3: Detalhes Técnicos
-- [SECURITY_AUDIT_REPORT.md](SECURITY_AUDIT_REPORT.md)
+- [SECURITY_AUDIT_REPORT.md](../reports/security-audit-report.md)
 
 ### Nível 4: Implementação
-- [REFACTORING_PLAN.md](REFACTORING_PLAN.md)
+- [REFACTORING_PLAN.md](../implementation/devsecops-barber-implementation.md)
 
 ### Nível 5: Automação
-- [DEVSECOPS_GUARD_SETUP.md](DEVSECOPS_GUARD_SETUP.md)
+- [DEVSECOPS_GUARD_SETUP.md](../hardening/devsecops-guard-setup.md)
 
 ---
 
@@ -377,12 +377,12 @@ SAST scan           # ✅
 
 | Problema | Solução |
 |:---|:---|
-| "Que risco temos?" | → [SECURITY_QUICK_START.md](SECURITY_QUICK_START.md) |
-| "Como começar?" | → [INDEX.md](INDEX.md) |
-| "Qual documento ler?" | → [INDEX.md - FAQ](INDEX.md#❓-faq---qual-documento-preciso) |
-| "Estou preso no passo X" | → [REFACTORING_PLAN.md - Troubleshooting](REFACTORING_PLAN.md#📞-contato--suporte) |
-| "Como automatizar?" | → [DEVSECOPS_GUARD_SETUP.md](DEVSECOPS_GUARD_SETUP.md) |
-| "Visualizar arquitetura?" | → [DIAGRAMS.md](DIAGRAMS.md) |
+| "Que risco temos?" | → [SECURITY_QUICK_START.md](../guides/security-quick-start.md) |
+| "Como começar?" | → [INDEX.md](./index-legacy.md) |
+| "Qual documento ler?" | → [INDEX.md - FAQ](./index-legacy.md#❓-faq---qual-documento-preciso) |
+| "Estou preso no passo X" | → [REFACTORING_PLAN.md - Troubleshooting](../implementation/devsecops-barber-implementation.md#📞-contato--suporte) |
+| "Como automatizar?" | → [DEVSECOPS_GUARD_SETUP.md](../hardening/devsecops-guard-setup.md) |
+| "Visualizar arquitetura?" | → [DIAGRAMS.md](../architecture/diagrams.md) |
 
 ---
 
@@ -393,8 +393,8 @@ SAST scan           # ✅
 **Versão:** 1.0  
 
 Para questões sobre segurança específicas:
-1. Consultar [SECURITY_AUDIT_REPORT.md](SECURITY_AUDIT_REPORT.md)
-2. Revisar [REFACTORING_PLAN.md](REFACTORING_PLAN.md) - Fase correspondente
+1. Consultar [SECURITY_AUDIT_REPORT.md](../reports/security-audit-report.md)
+2. Revisar [REFACTORING_PLAN.md](../implementation/devsecops-barber-implementation.md) - Fase correspondente
 3. Executar testes relevantes
 
 ---
@@ -403,7 +403,7 @@ Para questões sobre segurança específicas:
 
 Antes de começar, verifique:
 
-- [ ] Leu [SECURITY_QUICK_START.md](SECURITY_QUICK_START.md)
+- [ ] Leu [SECURITY_QUICK_START.md](../guides/security-quick-start.md)
 - [ ] Entendeu o risco (Score 3/10)
 - [ ] Aprovação da liderança para 20 dias
 - [ ] Equipe dev disponível
