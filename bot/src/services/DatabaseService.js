@@ -1,4 +1,5 @@
 const { Pool } = require('pg');
+const { SessionEncryption } = require('../security/sessionEncryption');
 
 class DatabaseService {
     constructor() {
@@ -9,6 +10,30 @@ class DatabaseService {
             password: process.env.DB_PASSWORD || 'WBotz#Secure!2026',
             port: process.env.DB_PORT || 5432,
         });
+        this.sessionEncryption = this.createSessionEncryption();
+    }
+
+    createSessionEncryption() {
+        try {
+            return new SessionEncryption();
+        } catch (error) {
+            console.warn(`[SESSION SECURITY] Criptografia de sessão desativada: ${error.message}`);
+            return null;
+        }
+    }
+
+    encryptSessionContext(context) {
+        if (!this.sessionEncryption) return context || {};
+        return this.sessionEncryption.encryptJson(context || {});
+    }
+
+    decryptSessionContext(context) {
+        if (!context?.__encrypted) return context || {};
+        if (!this.sessionEncryption) {
+            console.warn('[SESSION SECURITY] Sessão criptografada encontrada, mas SESSION_ENCRYPTION_KEY não está configurada.');
+            return {};
+        }
+        return this.sessionEncryption.decryptJson(context);
     }
 
     async getSettings() {
@@ -112,7 +137,7 @@ class DatabaseService {
          `;
          const values = [
              phone_id, estado.nome, estado.etapa, estado.fluxo_atual, estado.passo_atual,
-             JSON.stringify(estado.contexto || {}), estado.aguardando_validacao, estado.contador_fallback,
+             JSON.stringify(this.encryptSessionContext(estado.contexto || {})), estado.aguardando_validacao, estado.contador_fallback,
              estado.servico_selecionado, estado.protocolo_atual
          ];
          try {
@@ -126,7 +151,9 @@ class DatabaseService {
          try {
              const result = await this.pool.query('SELECT * FROM sessions WHERE phone_id = $1', [phone_id]);
              if (result.rows.length > 0) {
-                 return result.rows[0];
+                 const session = result.rows[0];
+                 session.contexto = this.decryptSessionContext(session.contexto);
+                 return session;
              }
              return null;
          } catch (error) {

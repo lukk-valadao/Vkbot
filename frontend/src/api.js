@@ -1,8 +1,16 @@
 export const API_URL = window.location.origin;
 export const ADMIN_API_KEY = import.meta.env.VITE_API_KEY || '';
 
+const storage = window.sessionStorage;
+const legacyToken = localStorage.getItem('whatabotz_token');
+if (legacyToken && !storage.getItem('whatabotz_token')) {
+  storage.setItem('whatabotz_token', legacyToken);
+  localStorage.removeItem('whatabotz_token');
+  localStorage.removeItem('whatabotz_user');
+}
+
 export const fetchWithAuth = async (url, options = {}) => {
-  const token = localStorage.getItem('whatabotz_token');
+  const token = storage.getItem('whatabotz_token');
   
   const headers = {
     'Content-Type': 'application/json',
@@ -25,8 +33,8 @@ export const fetchWithAuth = async (url, options = {}) => {
   if (response.status === 401 || response.status === 403) {
     // Se o token expirou ou é inválido, limpamos e redirecionamos para login
     if (token && !url.includes('/api/auth/login')) {
-      localStorage.removeItem('whatabotz_token');
-      localStorage.removeItem('whatabotz_user');
+      storage.removeItem('whatabotz_token');
+      storage.removeItem('whatabotz_user');
       window.location.href = '/login';
     }
   }
@@ -44,8 +52,8 @@ export const login = async (loginIdentifier, password) => {
 
   if (response.ok) {
     const data = await response.json();
-    localStorage.setItem('whatabotz_token', data.token);
-    localStorage.setItem('whatabotz_user', JSON.stringify(data.user));
+    storage.setItem('whatabotz_token', data.token);
+    storage.setItem('whatabotz_user', JSON.stringify(data.user));
     return data;
   } else {
     const error = await response.json();
@@ -54,12 +62,12 @@ export const login = async (loginIdentifier, password) => {
 };
 
 export const logout = () => {
-  localStorage.removeItem('whatabotz_token');
-  localStorage.removeItem('whatabotz_user');
+  storage.removeItem('whatabotz_token');
+  storage.removeItem('whatabotz_user');
   window.location.href = '/login';
 };
 
 export const getCurrentUser = () => {
-  const user = localStorage.getItem('whatabotz_user');
+  const user = storage.getItem('whatabotz_user');
   return user ? JSON.parse(user) : null;
 };

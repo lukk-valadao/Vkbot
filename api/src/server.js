@@ -13,8 +13,40 @@ const { exec } = require('child_process');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { validateBody, validateParams } = require('./middleware/validationMiddleware');
+const {
+    authLoginSchema,
+    internalNotifySchema,
+    appointmentStatusSchema,
+    appointmentItemSchema,
+    userCreateSchema,
+    userUpdateSchema,
+    passwordUpdateSchema,
+    professionalSchema,
+    serviceSchema,
+    productSchema,
+    settingsParamsSchema,
+    settingBodySchema,
+    galleryCortesSchema,
+    voucherGenerateSchema,
+    containerControlSchema,
+    systemControlSchema,
+    exportRecipientSchema,
+    leadExportSchema,
+    dbTableParamSchema,
+    dbRowParamSchema,
+    dbRowBodySchema,
+    intelligenceAnalyzeSchema,
+    idParamSchema,
+} = require('./schemas/validations');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'fallback-secret-for-dev';
+const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? null : 'dev-only-change-me-jwt-secret-32-chars');
+if (!JWT_SECRET) {
+    throw new Error('JWT_SECRET is required in production');
+}
+if (!process.env.JWT_SECRET) {
+    console.warn('[SECURITY] JWT_SECRET ausente. Usando fallback apenas para desenvolvimento.');
+}
 
 const app = express();
 app.set('trust proxy', true); // Essencial para Nginx Proxy
@@ -356,6 +388,13 @@ function validateTableName(tableName) {
     return /^[a-z0-9_]{1,64}$/.test(tableName);
 }
 
+function quoteIdentifier(identifier) {
+    if (!validateTableName(identifier)) {
+        throw new Error(`Invalid database identifier: ${identifier}`);
+    }
+    return `"${identifier}"`;
+}
+
 // === MIDDLEWARE DE SEGURANÇA ===
 const authMiddleware = (req, res, next) => {
     if (req.path === '/health') return next();
@@ -388,9 +427,8 @@ const authMiddleware = (req, res, next) => {
 const NotificationService = require('./services/NotificationService');
 
 // === ROTAS PÚBLICAS (SEM AUTH) ===
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', validateBody(authLoginSchema), async (req, res) => {
     const { login, password } = req.body;
-    if (!login || !password) return res.status(400).json({ error: 'Usuário e senha são obrigatórios.' });
 
     try {
         // Busca por e-mail ou nome (apenas Superadmins e Managers podem logar)
@@ -414,10 +452,10 @@ app.post('/api/auth/login', async (req, res) => {
         const token = jwt.sign(
             { id: user.id, email: user.email, name: user.name, role: user.role },
             JWT_SECRET,
-            { expiresIn: '24h' }
+            { expiresIn: '8h' }
         );
 
-        res.json({ token, user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+        res.json({ token, user: { id: user.id, name: user.name, email: user.email, role: user.role }, expiresIn: '8h' });
     } catch (err) {
         console.error(err);
         res.status(500).json({ error: 'Erro interno ao realizar login.' });
@@ -439,7 +477,7 @@ app.get('/api/events/stream', (req, res) => {
 });
 
 // Endpoint INTERNO para o Bot notificar o Dashboard
-app.post('/api/internal/notify', async (req, res) => {
+app.post('/api/internal/notify', validateBody(internalNotifySchema), async (req, res) => {
     const { type, data } = req.body;
     if (!type) return res.status(400).json({ error: 'Type is required' });
     
@@ -584,7 +622,7 @@ app.get('/api/appointments', async (req, res) => {
     }
 });
 
-app.patch('/api/appointments/:id/status', async (req, res) => {
+app.patch('/api/appointments/:id/status', validateBody(appointmentStatusSchema), async (req, res) => {
     const { id } = req.params;
     const { status } = req.body;
 
@@ -614,7 +652,7 @@ app.patch('/api/appointments/:id/status', async (req, res) => {
     }
 });
 
-app.post('/api/appointments/:id/items', async (req, res) => {
+app.post('/api/appointments/:id/items', validateBody(appointmentItemSchema), async (req, res) => {
     const { id } = req.params;
     const { name, price } = req.body;
 
@@ -714,15 +752,12 @@ app.get('/api/users', async (req, res) => {
     }
 });
 
-app.post('/api/users', async (req, res) => {
+app.post('/api/users', validateBody(userCreateSchema), async (req, res) => {
     const { name, email, password, role, company_id, professional_id, cargo } = req.body;
     
     // Se não for profissional, senha é obrigatória. 
     // Se for profissional, autorizamos sem senha (será gerada uma aleatória interna).
-    if (!name || (!password && role !== 'professional') || !role || !cargo) {
-        return res.status(400).json({ error: 'Name, role and cargo are required. Password is required for non-professionals.' });
-    }
-    
+
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
@@ -779,7 +814,7 @@ app.post('/api/users', async (req, res) => {
     }
 });
 
-app.put('/api/users/:id', async (req, res) => {
+app.put('/api/users/:id', validateBody(userUpdateSchema), async (req, res) => {
     const { name, email, role, active, professional_id, cargo } = req.body;
     try {
         const result = await pool.query(
@@ -803,12 +838,10 @@ app.put('/api/users/:id', async (req, res) => {
     }
 });
 
-app.patch('/api/users/:id/password', async (req, res) => {
+app.patch('/api/users/:id/password', validateBody(passwordUpdateSchema), async (req, res) => {
     const { password } = req.body;
     const targetUserId = req.params.id;
     const requester = req.user; // Definido pelo authMiddleware
-
-    if (!password) return res.status(400).json({ error: 'A nova senha é obrigatória.' });
 
     try {
         // 1. Busca dados do alvo para verificar a role
@@ -892,9 +925,8 @@ app.get('/api/professionals', async (req, res) => {
     }
 });
 
-app.post('/api/professionals', async (req, res) => {
+app.post('/api/professionals', validateBody(professionalSchema.required({ id: true })), async (req, res) => {
     const { id, name, role, specialties, active, working_hours, metadata } = req.body;
-    if (!id || !name) return res.status(400).json({ error: 'ID and Name are required' });
     try {
         const result = await pool.query(
             'INSERT INTO professionals (id, name, role, specialties, active, working_hours, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *',
@@ -907,7 +939,7 @@ app.post('/api/professionals', async (req, res) => {
     }
 });
 
-app.put('/api/professionals/:id', async (req, res) => {
+app.put('/api/professionals/:id', validateBody(professionalSchema.omit({ id: true })), async (req, res) => {
     const { name, role, specialties, active, working_hours, metadata } = req.body;
     try {
         const result = await pool.query(
@@ -948,9 +980,8 @@ app.get('/api/services', async (req, res) => {
     }
 });
 
-app.post('/api/services', async (req, res) => {
+app.post('/api/services', validateBody(serviceSchema), async (req, res) => {
     const { name, description, price, duration_min, category, active, metadata } = req.body;
-    if (!name) return res.status(400).json({ error: 'Name is required' });
     try {
         const result = await pool.query(
             'INSERT INTO services (name, description, price, duration_min, category, active, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *',
@@ -963,7 +994,7 @@ app.post('/api/services', async (req, res) => {
     }
 });
 
-app.put('/api/services/:id', async (req, res) => {
+app.put('/api/services/:id', validateBody(serviceSchema), async (req, res) => {
     const { name, description, price, duration_min, category, active, metadata } = req.body;
     try {
         const result = await pool.query(
@@ -999,7 +1030,7 @@ app.get('/api/products', async (req, res) => {
     }
 });
 
-app.post('/api/products', async (req, res) => {
+app.post('/api/products', validateBody(productSchema), async (req, res) => {
     const { name, description, selling_price, price, stock_quantity, stock, show_in_bot, active, metadata } = req.body;
     try {
         const finalPrice = selling_price !== undefined ? selling_price : (price || 0);
@@ -1014,7 +1045,7 @@ app.post('/api/products', async (req, res) => {
     }
 });
 
-app.put('/api/products/:id', async (req, res) => {
+app.put('/api/products/:id', validateBody(productSchema), async (req, res) => {
     const { id } = req.params;
     const { name, description, selling_price, price, stock_quantity, stock, show_in_bot, active, metadata } = req.body;
     try {
@@ -1090,15 +1121,9 @@ app.get('/api/settings', async (req, res) => {
 });
 
 // Atualiza uma configuração específica (COM VALIDAÇÃO)
-app.put('/api/settings/:category/:key', async (req, res) => {
+app.put('/api/settings/:category/:key', validateParams(settingsParamsSchema), validateBody(settingBodySchema), async (req, res) => {
     const { category, key } = req.params;
     let { value } = req.body;
-
-    // Listagem de categorias permitidas para escrita via API
-    const VALID_CATEGORIES = ['company', 'menu', 'services', 'intents', 'ai', 'triggers', 'messages', 'flows', 'gallery'];
-    if (!VALID_CATEGORIES.includes(category)) {
-        return res.status(400).json({ error: `Invalid category: ${category}.` });
-    }
 
     try {
         // Suporte a upload de Logo customizada no Dashboard
@@ -1145,7 +1170,7 @@ app.get('/api/gallery/cortes', async (req, res) => {
 });
 
 // Salvar/Editar galeria completa (inclui processamento de imagem base64)
-app.post('/api/gallery/cortes', async (req, res) => {
+app.post('/api/gallery/cortes', validateBody(galleryCortesSchema), async (req, res) => {
     const { cortes } = req.body; 
 
     try {
@@ -1195,10 +1220,8 @@ app.get('/api/vouchers', async (req, res) => {
     }
 });
 
-app.post('/api/vouchers/generate', async (req, res) => {
+app.post('/api/vouchers/generate', validateBody(voucherGenerateSchema), async (req, res) => {
     const { count, days } = req.body;
-    if (!count || !days) return res.status(400).json({ error: 'Count and Days are required' });
-
     try {
         let vouchers = {};
         if (await fs.pathExists(VOUCHERS_PATH)) {
@@ -1281,13 +1304,9 @@ app.get('/api/bot/container-status', async (req, res) => {
     }
 });
 
-app.post('/api/bot/control', async (req, res) => {
+app.post('/api/bot/control', validateBody(containerControlSchema), async (req, res) => {
     const { action } = req.body; // start, stop, restart
     
-    if (!['start', 'stop', 'restart'].includes(action)) {
-        return res.status(400).json({ error: 'Invalid action' });
-    }
-
     try {
         const container = await getComposeContainer('bot');
         
@@ -1308,13 +1327,9 @@ app.post('/api/bot/control', async (req, res) => {
 });
 
 // === ROUTES FOR SYSTEM CONTROL (MASTER CORE) ===
-app.post('/api/system/control', async (req, res) => {
+app.post('/api/system/control', validateBody(systemControlSchema), async (req, res) => {
     const { action } = req.body; // wipe, export, restart_all
     
-    if (!['wipe', 'wipe_users', 'export', 'restart_all'].includes(action)) {
-        return res.status(400).json({ error: 'Invalid system action' });
-    }
-
     try {
         const scriptPath = path.join(__dirname, '../host_project/util.sh');
         
@@ -1388,16 +1403,8 @@ app.get('/api/export-recipients', async (req, res) => {
     }
 });
 
-app.post('/api/export-recipients', async (req, res) => {
+app.post('/api/export-recipients', validateBody(exportRecipientSchema), async (req, res) => {
     const { email } = req.body;
-    if (!email) return res.status(400).json({ error: 'Email is required' });
-
-    // Validação de email no backend
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email) || email.length > 100) {
-        return res.status(400).json({ error: 'Invalid email format' });
-    }
-
     try {
         const result = await pool.query(
             'INSERT INTO export_recipients (email) VALUES ($1) ON CONFLICT (email) DO NOTHING RETURNING *',
@@ -1432,7 +1439,7 @@ app.delete('/api/export-recipients/:id', async (req, res) => {
 });
 
 // === PDF EXPORT & EMAIL (COM RATE LIMIT DEDICADO) ===
-app.post('/api/leads/export-pdf', exportLimiter, async (req, res) => {
+app.post('/api/leads/export-pdf', exportLimiter, validateBody(leadExportSchema.omit({ recipients: true })), async (req, res) => {
     try {
         const { startDate, endDate, name } = req.body;
         let query = 'WHERE oculto = false';
@@ -1500,7 +1507,7 @@ app.post('/api/leads/export-pdf', exportLimiter, async (req, res) => {
 });
 
 // === CSV EXPORT ===
-app.post('/api/leads/export-csv', exportLimiter, async (req, res) => {
+app.post('/api/leads/export-csv', exportLimiter, validateBody(leadExportSchema.omit({ recipients: true })), async (req, res) => {
     try {
         const { startDate, endDate, name } = req.body;
         let query = 'WHERE oculto = false';
@@ -1542,7 +1549,7 @@ app.post('/api/leads/export-csv', exportLimiter, async (req, res) => {
 });
 
 // === EXPORT VIA EMAIL ===
-app.post('/api/leads/export-email', exportLimiter, async (req, res) => {
+app.post('/api/leads/export-email', exportLimiter, validateBody(leadExportSchema.required({ recipients: true })), async (req, res) => {
     try {
         const { startDate, endDate, name, recipients } = req.body;
         if (!recipients || !Array.isArray(recipients) || recipients.length === 0) {
@@ -1652,7 +1659,7 @@ app.get('/api/db/tables', async (req, res) => {
     }
 });
 
-app.get('/api/db/tables/:table/columns', async (req, res) => {
+app.get('/api/db/tables/:table/columns', validateParams(dbTableParamSchema), async (req, res) => {
     const { table } = req.params;
     if (!validateTableName(table)) return res.status(400).json({ error: 'Invalid table name' });
 
@@ -1688,7 +1695,7 @@ app.get('/api/db/tables/:table/columns', async (req, res) => {
     }
 });
 
-app.get('/api/db/tables/:table/rows', async (req, res) => {
+app.get('/api/db/tables/:table/rows', validateParams(dbTableParamSchema), async (req, res) => {
     const { table } = req.params;
     const page = Math.max(1, parseInt(req.query.page) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20));
@@ -1697,10 +1704,11 @@ app.get('/api/db/tables/:table/rows', async (req, res) => {
     if (!validateTableName(table)) return res.status(400).json({ error: 'Invalid table name' });
 
     try {
-        const countRes = await pool.query(`SELECT COUNT(*) FROM "${table}"`);
+        const safeTable = quoteIdentifier(table);
+        const countRes = await pool.query(`SELECT COUNT(*) FROM ${safeTable}`);
         const total = parseInt(countRes.rows[0].count);
 
-        const dataRes = await pool.query(`SELECT * FROM "${table}" LIMIT $1 OFFSET $2`, [limit, offset]);
+        const dataRes = await pool.query(`SELECT * FROM ${safeTable} LIMIT $1 OFFSET $2`, [limit, offset]);
 
         res.json({
             data: dataRes.rows,
@@ -1712,7 +1720,7 @@ app.get('/api/db/tables/:table/rows', async (req, res) => {
     }
 });
 
-app.post('/api/db/tables/:table/rows', async (req, res) => {
+app.post('/api/db/tables/:table/rows', validateParams(dbTableParamSchema), validateBody(dbRowBodySchema), async (req, res) => {
     const { table } = req.params;
     const data = req.body;
 
@@ -1722,9 +1730,10 @@ app.post('/api/db/tables/:table/rows', async (req, res) => {
         const keys = Object.keys(data);
         const values = Object.values(data);
         const placeholders = keys.map((_, i) => `$${i + 1}`).join(', ');
-        const columns = keys.map(k => `"${k}"`).join(', ');
+        const safeTable = quoteIdentifier(table);
+        const columns = keys.map(quoteIdentifier).join(', ');
 
-        const query = `INSERT INTO "${table}" (${columns}) VALUES (${placeholders}) RETURNING *`;
+        const query = `INSERT INTO ${safeTable} (${columns}) VALUES (${placeholders}) RETURNING *`;
         const result = await pool.query(query, values);
         res.json(result.rows[0]);
     } catch (err) {
@@ -1733,7 +1742,7 @@ app.post('/api/db/tables/:table/rows', async (req, res) => {
     }
 });
 
-app.put('/api/db/tables/:table/rows/:pk_col/:pk_val', async (req, res) => {
+app.put('/api/db/tables/:table/rows/:pk_col/:pk_val', validateParams(dbRowParamSchema), validateBody(dbRowBodySchema), async (req, res) => {
     const { table, pk_col, pk_val } = req.params;
     const data = req.body;
 
@@ -1742,9 +1751,11 @@ app.put('/api/db/tables/:table/rows/:pk_col/:pk_val', async (req, res) => {
     try {
         const keys = Object.keys(data);
         const values = Object.values(data);
-        const setClause = keys.map((k, i) => `"${k}" = $${i + 1}`).join(', ');
+        const safeTable = quoteIdentifier(table);
+        const safePk = quoteIdentifier(pk_col);
+        const setClause = keys.map((k, i) => `${quoteIdentifier(k)} = $${i + 1}`).join(', ');
 
-        const query = `UPDATE "${table}" SET ${setClause} WHERE "${pk_col}" = $${keys.length + 1} RETURNING *`;
+        const query = `UPDATE ${safeTable} SET ${setClause} WHERE ${safePk} = $${keys.length + 1} RETURNING *`;
         const result = await pool.query(query, [...values, pk_val]);
         
         if (result.rowCount === 0) return res.status(404).json({ error: 'Record not found' });
@@ -1755,13 +1766,13 @@ app.put('/api/db/tables/:table/rows/:pk_col/:pk_val', async (req, res) => {
     }
 });
 
-app.delete('/api/db/tables/:table/rows/:pk_col/:pk_val', async (req, res) => {
+app.delete('/api/db/tables/:table/rows/:pk_col/:pk_val', validateParams(dbRowParamSchema), async (req, res) => {
     const { table, pk_col, pk_val } = req.params;
 
     if (!validateTableName(table) || !validateTableName(pk_col)) return res.status(400).json({ error: 'Invalid parameters' });
 
     try {
-        const query = `DELETE FROM "${table}" WHERE "${pk_col}" = $1 RETURNING *`;
+        const query = `DELETE FROM ${quoteIdentifier(table)} WHERE ${quoteIdentifier(pk_col)} = $1 RETURNING *`;
         const result = await pool.query(query, [pk_val]);
         
         if (result.rowCount === 0) return res.status(404).json({ error: 'Record not found' });
@@ -1813,7 +1824,7 @@ app.get('/api/intelligence/fallbacks', async (req, res) => {
 });
 
 // POST /api/intelligence/analyze — agrupa + chama IA + salva sugestões
-app.post('/api/intelligence/analyze', async (req, res) => {
+app.post('/api/intelligence/analyze', validateBody(intelligenceAnalyzeSchema), async (req, res) => {
     try {
         const { fallback_ids, custom_context } = req.body;
         if (!Array.isArray(fallback_ids) || fallback_ids.length === 0) {

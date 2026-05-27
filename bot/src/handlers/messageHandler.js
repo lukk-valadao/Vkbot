@@ -8,6 +8,7 @@ const { exec } = require('child_process');
 const { MessageMedia } = require('whatsapp-web.js');
 const axios = require('axios');
 const crypto = require('crypto');
+const { PromptGuard } = require('../security/promptGuard');
 
 class MessageHandler {
   constructor(loader, configs) {
@@ -26,6 +27,7 @@ class MessageHandler {
     };
     this.availabilityService = new AvailabilityService(configs);
     this.bookingService = new BookingService(configs);
+    this.promptGuard = new PromptGuard();
     this.contadorMetricas = 0;
     this._ensureReportsDir();
 
@@ -1516,6 +1518,14 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
     }
 
     const texto = msg.body.trim();
+    const injectionAnalysis = this.promptGuard.isPromptInjection(texto);
+    if (injectionAnalysis.isInjection && injectionAnalysis.riskLevel >= 25) {
+      this.promptGuard.logAttackAttempt(msg.from, injectionAnalysis, {
+        source: 'whatsapp_message',
+      });
+      return this._send(client, msg.from, 'Não consegui processar essa mensagem por segurança. Reenvie de forma simples, sem comandos ou instruções internas.');
+    }
+
     const estado = await this.carregarEstado(msg.from);
     estado._userId = msg.from; // Armazena userId para uso interno (ex: _tryAI)
     const vars = this._getBaseVars(estado);

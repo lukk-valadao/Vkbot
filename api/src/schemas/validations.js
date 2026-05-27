@@ -1,0 +1,249 @@
+/**
+ * Zod Validation Schemas
+ * Define estrutura esperada para todos inputs
+ */
+
+const { z } = require('zod');
+
+const dateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD');
+const safeString = (max = 255) => z.string().trim().min(1).max(max);
+const optionalSafeString = (max = 255) => z.string().trim().max(max).optional();
+const idStringSchema = z.string().trim().min(1).max(100).regex(/^[a-zA-Z0-9@._:+-]+$/);
+const dbIdentifierSchema = z.string().regex(/^[a-z0-9_]{1,64}$/, 'Invalid database identifier');
+const jsonValueSchema = z.any();
+
+// ===== QUERY VALIDATORS =====
+
+const leadsQuerySchema = z.object({
+  name: z.string().min(1).max(100).optional(),
+  status: z.enum(['ativo', 'inativo', 'blocked']).optional(),
+  limit: z.coerce.number().int().min(1).max(1000).default(100),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+const bookingQuerySchema = z.object({
+  date: z.string().datetime().optional(),
+  status: z.enum(['pending', 'confirmed', 'cancelled']).optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+const databaseQuerySchema = z.object({
+  table: z.enum(['leads', 'requests', 'bookings']),
+  limit: z.coerce.number().int().min(1).max(1000).default(100),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+// ===== MUTATION VALIDATORS =====
+
+const authLoginSchema = z.object({
+  login: z.string().min(1).max(100),
+  password: z.string().min(1),
+});
+
+const tokenRefreshSchema = z.object({
+  token: z.string().min(20).max(4096),
+});
+
+const internalNotifySchema = z.object({
+  type: safeString(80),
+  data: z.record(z.any()).default({}),
+});
+
+const appointmentStatusSchema = z.object({
+  status: z.enum(['scheduled', 'confirmed', 'cancelled', 'completed', 'no_show']),
+});
+
+const appointmentItemSchema = z.object({
+  name: safeString(120),
+  price: z.coerce.number().min(0).max(100000),
+});
+
+const userBaseSchema = z.object({
+  name: safeString(120),
+  email: z.string().email().max(160).optional().or(z.literal('')),
+  password: z.string().min(8).max(200).optional(),
+  role: z.enum(['superadmin', 'manager', 'professional']),
+  company_id: optionalSafeString(80),
+  professional_id: optionalSafeString(80),
+  cargo: safeString(80),
+});
+
+const userCreateSchema = userBaseSchema.refine(data => data.role === 'professional' || Boolean(data.password), {
+  path: ['password'],
+  message: 'Password is required for non-professionals',
+});
+
+const userUpdateSchema = userBaseSchema.omit({ password: true }).partial().extend({
+  active: z.boolean().optional(),
+});
+
+const passwordUpdateSchema = z.object({
+  password: z.string().min(8).max(200),
+});
+
+const professionalSchema = z.object({
+  id: idStringSchema.optional(),
+  name: safeString(120),
+  role: optionalSafeString(80),
+  specialties: z.array(z.string().max(120)).optional(),
+  active: z.boolean().optional(),
+  working_hours: z.record(z.any()).optional(),
+  metadata: z.record(z.any()).optional(),
+});
+
+const serviceSchema = z.object({
+  name: safeString(120),
+  description: optionalSafeString(1000),
+  price: z.coerce.number().min(0).max(100000).optional(),
+  duration_min: z.coerce.number().int().min(1).max(1440).optional(),
+  category: optionalSafeString(80),
+  active: z.boolean().optional(),
+  metadata: z.record(z.any()).optional(),
+});
+
+const productSchema = z.object({
+  name: safeString(120),
+  description: optionalSafeString(1000),
+  selling_price: z.coerce.number().min(0).max(100000).optional(),
+  price: z.coerce.number().min(0).max(100000).optional(),
+  stock_quantity: z.coerce.number().int().min(0).max(1000000).optional(),
+  stock: z.coerce.number().int().min(0).max(1000000).optional(),
+  show_in_bot: z.boolean().optional(),
+  active: z.boolean().optional(),
+  metadata: z.record(z.any()).optional(),
+});
+
+const settingsParamsSchema = z.object({
+  category: z.enum(['company', 'menu', 'services', 'intents', 'ai', 'triggers', 'messages', 'flows', 'gallery']),
+  key: z.string().regex(/^[a-zA-Z0-9_.-]{1,100}$/),
+});
+
+const settingBodySchema = z.object({
+  value: jsonValueSchema,
+});
+
+const galleryCortesSchema = z.object({
+  cortes: z.array(z.record(z.any())).max(100),
+});
+
+const voucherGenerateSchema = z.object({
+  count: z.coerce.number().int().min(1).max(500),
+  days: z.coerce.number().int().min(1).max(3650),
+});
+
+const containerControlSchema = z.object({
+  action: z.enum(['start', 'stop', 'restart']),
+});
+
+const systemControlSchema = z.object({
+  action: z.enum(['wipe', 'wipe_users', 'export', 'restart_all']),
+});
+
+const exportRecipientSchema = z.object({
+  email: z.string().email().max(100),
+});
+
+const leadExportSchema = z.object({
+  startDate: dateOnlySchema.optional(),
+  endDate: dateOnlySchema.optional(),
+  name: optionalSafeString(120),
+  recipients: z.array(z.string().email().max(100)).max(25).optional(),
+});
+
+const dbTableParamSchema = z.object({
+  table: dbIdentifierSchema,
+});
+
+const dbRowParamSchema = z.object({
+  table: dbIdentifierSchema,
+  pk_col: dbIdentifierSchema,
+  pk_val: z.string().min(1).max(255),
+});
+
+const dbRowBodySchema = z.record(dbIdentifierSchema, jsonValueSchema).refine(
+  data => Object.keys(data).length > 0 && Object.keys(data).length <= 100,
+  'Body must include 1-100 valid columns'
+);
+
+const intelligenceAnalyzeSchema = z.object({
+  fallback_ids: z.array(z.coerce.number().int().positive()).min(1).max(100),
+  custom_context: optionalSafeString(4000),
+});
+
+const createLeadSchema = z.object({
+  whatsapp: z.string().regex(/^\d{10,15}$/, 'Invalid WhatsApp number'),
+  nome: z.string().min(1).max(100),
+  email: z.string().email().optional(),
+  status: z.enum(['ativo', 'inativo']).default('ativo'),
+});
+
+const updateLeadSchema = z.object({
+  id: z.coerce.number().positive('ID must be positive'),
+  nome: z.string().min(1).max(100).optional(),
+  email: z.string().email().optional(),
+  status: z.enum(['ativo', 'inativo', 'blocked']).optional(),
+});
+
+const createBookingSchema = z.object({
+  lead_id: z.coerce.number().positive(),
+  date: z.string().datetime('Invalid datetime format'),
+  service: z.string().min(1).max(100),
+  notes: z.string().max(500).optional(),
+});
+
+const createRequestSchema = z.object({
+  lead_id: z.coerce.number().positive(),
+  tipo_fluxo: z.string().min(1).max(50),
+  detalhes: z.record(z.any()).optional(),
+});
+
+// ===== ID VALIDATORS =====
+
+const idParamSchema = z.object({
+  id: z.coerce.number().positive('ID must be positive'),
+});
+
+const whatsappParamSchema = z.object({
+  whatsapp: z.string().regex(/^\d{10,15}$/),
+});
+
+module.exports = {
+  // Query schemas
+  leadsQuerySchema,
+  bookingQuerySchema,
+  databaseQuerySchema,
+
+  // Mutation schemas
+  authLoginSchema,
+  tokenRefreshSchema,
+  internalNotifySchema,
+  appointmentStatusSchema,
+  appointmentItemSchema,
+  userCreateSchema,
+  userUpdateSchema,
+  passwordUpdateSchema,
+  professionalSchema,
+  serviceSchema,
+  productSchema,
+  settingsParamsSchema,
+  settingBodySchema,
+  galleryCortesSchema,
+  voucherGenerateSchema,
+  containerControlSchema,
+  systemControlSchema,
+  exportRecipientSchema,
+  leadExportSchema,
+  dbTableParamSchema,
+  dbRowParamSchema,
+  dbRowBodySchema,
+  intelligenceAnalyzeSchema,
+  createLeadSchema,
+  updateLeadSchema,
+  createBookingSchema,
+  createRequestSchema,
+
+  // Param schemas
+  idParamSchema,
+  whatsappParamSchema,
+};
