@@ -6,6 +6,10 @@ O objetivo e manter os materiais de seguranca fora da raiz do projeto, com rastr
 
 O conteudo desta pasta tambem alimenta o piloto [ShadowSec](../packages/shadowsec/README.md), que transforma os aprendizados deste projeto em uma camada reutilizavel de seguranca para outros sistemas.
 
+## Manifesto Operacional
+
+Neste projeto, **DevSecOps e pratica basica**. Nao tratamos seguranca como etapa posterior ao deploy. Provisionamento, secrets, validacao, observabilidade, hardening, persistencia e exposicao de rede fazem parte da mesma responsabilidade de entrega.
+
 ## Como Navegar
 
 ```text
@@ -30,6 +34,7 @@ O conteudo desta pasta tambem alimenta o piloto [ShadowSec](../packages/shadowse
 5. [File Structure](architecture/file-structure.md)
 6. [DevSecOps Security Base Guide](guides/devsecops-security-base-guide.md)
 7. [DevSecOps Guard Setup](hardening/devsecops-guard-setup.md)
+8. [Oracle VPS Deploy Report](reports/oracle-vps-deploy-report.md)
 
 ## Status Atual
 
@@ -68,6 +73,7 @@ O conteudo desta pasta tambem alimenta o piloto [ShadowSec](../packages/shadowse
 - [DevSecOps Summary](reports/devsecops-summary.md)
 - [DevSecOps Summary Visual](reports/devsecops-summary-visual.js)
 - [Final Delivery](reports/final-delivery.md)
+- [Oracle VPS Deploy Report](reports/oracle-vps-deploy-report.md)
 - [Security Audit Report](reports/security-audit-report.md)
 - [Antigravity Security Audit Report](reports/antigravity-security-audit-report.md)
 

@@ -2,6 +2,8 @@
 
 Bot de atendimento para barbearias com automacao via WhatsApp, painel administrativo, API em Node.js e persistencia em PostgreSQL. O projeto foi organizado para manter o bot em producao estavel, com evolucoes incrementais de seguranca e uma base DevSecOps documentada em `.sec`.
 
+Neste repositorio, **DevSecOps e pratica basica**, nao fase opcional de fechamento. Isso significa tratar deploy, secrets, rede, validacao, observabilidade e hardening como parte do fluxo normal de entrega.
+
 ## Visao Geral
 
 O Barber Bot automatiza fluxos de atendimento, agendamento, galeria de cortes, notificacoes em tempo real e gestao administrativa. A arquitetura separa o atendimento conversacional (`bot`), a API administrativa (`api`), o dashboard (`frontend`) e a infraestrutura (`infra`).
@@ -101,6 +103,8 @@ Os testes atuais cobrem validacao de entrada, middleware JWT e deteccao basica d
 ## Documentacao DevSecOps
 
 Toda documentacao de seguranca, auditoria, hardening e implementacao DevSecOps esta centralizada em [.sec/README.md](.sec/README.md).
+
+O relato completo do deploy em Oracle Cloud, com desafios e solucoes aplicadas, esta em [.sec/reports/oracle-vps-deploy-report.md](.sec/reports/oracle-vps-deploy-report.md).
 
 Este projeto tambem e o piloto do [ShadowSec](packages/shadowsec/README.md), uma camada reutilizavel de Security Orchestration e DevSecOps criada a partir das implementacoes de seguranca deste bot.
 

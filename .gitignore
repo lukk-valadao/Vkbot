@@ -32,6 +32,8 @@ package-lock.json
 
 # ====== LOGS & REPORTS ======
 **/reports/
+!.sec/reports/
+!.sec/reports/**
 **/logs/
 logs/
 *.log
