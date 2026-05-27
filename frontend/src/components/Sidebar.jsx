@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, Users, MessageSquareText, Settings, Bot, Database, Calendar, DollarSign, Image, LogOut, User, Lock } from 'lucide-react';
+import { LayoutDashboard, Users, MessageSquareText, Settings, Database, Calendar, DollarSign, Image, LogOut, User, Lock, ShieldCheck } from 'lucide-react';
 import { API_URL, fetchWithAuth, logout, getCurrentUser } from '../api';
 
 import { clsx } from 'clsx';
@@ -38,6 +38,7 @@ export function Sidebar() {
     { to: '/flows', icon: MessageSquareText, label: 'Fluxos & Respostas' },
     { to: '/database', icon: Database, label: 'Banco de Dados', locked: true },
     { to: '/gallery', icon: Image, label: 'Galeria de Cortes' },
+    { to: '/shadowsec', icon: ShieldCheck, label: 'ShadowSec' },
     { to: '/settings', icon: Settings, label: 'Configurações' },
   ];
 
@@ -99,4 +100,3 @@ export function Sidebar() {
     </aside>
   );
 }
-

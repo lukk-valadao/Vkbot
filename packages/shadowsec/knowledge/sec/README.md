@@ -1,0 +1,93 @@
+# Documentacao DevSecOps
+
+Esta pasta centraliza documentacao de seguranca, auditoria, hardening, arquitetura segura, testes e historico de implementacao do Barber Bot.
+
+O objetivo e manter os materiais de seguranca fora da raiz do projeto, com rastreabilidade clara e uma ordem de leitura simples para desenvolvimento, auditoria e operacao.
+
+## Como Navegar
+
+```text
+.sec/
+├── README.md
+├── audit/              # Playbooks, materiais de auditoria e referencias do agente
+├── guides/             # Guias praticos e politicas de seguranca
+├── reports/            # Relatorios, sumarios e entregas
+├── implementation/     # Plano e historico de implementacao DevSecOps
+├── hardening/          # Guardrails, hooks e reforcos operacionais
+├── tests/              # Checklists e validacoes recorrentes
+├── architecture/       # Estrutura, diagramas e mapas de componentes
+└── archive/            # Documentos legados ou ambiguos preservados
+```
+
+## Ordem Recomendada de Leitura
+
+1. [Implementation Start Here](implementation/start-here.md)
+2. [Quick Start](guides/quick-start.md)
+3. [DevSecOps Summary](reports/devsecops-summary.md)
+4. [Security Audit Report](reports/security-audit-report.md)
+5. [File Structure](architecture/file-structure.md)
+6. [DevSecOps Security Base Guide](guides/devsecops-security-base-guide.md)
+7. [DevSecOps Guard Setup](hardening/devsecops-guard-setup.md)
+
+## Status Atual
+
+- JWT authentication implementado na API.
+- Validacao Zod aplicada em rotas sensiveis.
+- PromptGuard integrado ao processamento de mensagens do bot.
+- Criptografia AES-256-GCM disponivel para contexto de sessao.
+- Mitigacoes de SQL Injection aplicadas em queries parametrizadas e identificadores dinamicos.
+- Testes minimos criados para auth, validacao e prompt injection.
+
+## Fases Futuras
+
+- CI/CD com testes automaticos e gates de seguranca.
+- SAST e secret scanning em pull requests.
+- Security pipeline com auditoria de dependencias.
+- Observabilidade de autenticacao, erros e eventos criticos.
+- Hardening de Docker, deploy keys e permissoes.
+- Threat modeling por release.
+
+## Mapa dos Documentos
+
+### Implementacao
+
+- [Start Here](implementation/start-here.md)
+- [Plano DevSecOps Barber](implementation/devsecops-barber-implementation.md)
+
+### Guias
+
+- [Quick Start](guides/quick-start.md)
+- [Starting Now](guides/starting-now.md)
+- [Security Quick Start](guides/security-quick-start.md)
+- [Security Base Guide](guides/devsecops-security-base-guide.md)
+
+### Relatorios
+
+- [DevSecOps Summary](reports/devsecops-summary.md)
+- [DevSecOps Summary Visual](reports/devsecops-summary-visual.js)
+- [Final Delivery](reports/final-delivery.md)
+- [Security Audit Report](reports/security-audit-report.md)
+- [Antigravity Security Audit Report](reports/antigravity-security-audit-report.md)
+
+### Arquitetura
+
+- [File Structure](architecture/file-structure.md)
+- [Diagrams](architecture/diagrams.md)
+
+### Hardening e Testes
+
+- [DevSecOps Guard Setup](hardening/devsecops-guard-setup.md)
+- [Daily Checklist](tests/daily-checklist.md)
+
+### Auditoria
+
+- [Antigravity Playbook](audit/antigravity/playbook.md)
+- [False Positive Guidelines](audit/antigravity/docs/false-positive-guidelines.md)
+- [Framework Coverage](audit/antigravity/docs/framework-coverage.md)
+- [LLM Audit Checks](audit/antigravity/docs/llm-audit-checks.md)
+- [Report Pattern](audit/antigravity/docs/report-pattern.md)
+- [Severity Rubric](audit/antigravity/docs/severity-rubric.md)
+
+### Arquivo
+
+Documentos duplicados, antigos ou ambiguos foram preservados em [archive/](archive/) para consulta historica.

@@ -1520,9 +1520,10 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
     const texto = msg.body.trim();
     const injectionAnalysis = this.promptGuard.isPromptInjection(texto);
     if (injectionAnalysis.isInjection && injectionAnalysis.riskLevel >= 25) {
-      this.promptGuard.logAttackAttempt(msg.from, injectionAnalysis, {
+      const securityEvent = this.promptGuard.logAttackAttempt(msg.from, injectionAnalysis, {
         source: 'whatsapp_message',
       });
+      await this._notifyDashboard('SHADOWSEC_EVENT', securityEvent);
       return this._send(client, msg.from, 'Não consegui processar essa mensagem por segurança. Reenvie de forma simples, sem comandos ou instruções internas.');
     }
 

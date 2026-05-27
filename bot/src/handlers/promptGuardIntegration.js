@@ -3,7 +3,7 @@
  * Adicione isto ao seu messageHandler.js
  */
 
-const { PromptGuard } = require('../security/promptGuard');
+const { PromptGuard } = require('../../../packages/shadowsec');
 
 const guard = new PromptGuard();
 

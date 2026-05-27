@@ -1,0 +1,20 @@
+{
+  "mode": "default",
+  "auth": {
+    "jwtExpiresIn": "8h",
+    "minimumSecretLength": 32
+  },
+  "validation": {
+    "rejectUnknownCriticalFields": false,
+    "maxBodySize": "1mb"
+  },
+  "promptguard": {
+    "enabled": true,
+    "blockRiskLevel": 25,
+    "maxTokens": 500
+  },
+  "audit": {
+    "enabled": true,
+    "logSecurityEvents": true
+  }
+}

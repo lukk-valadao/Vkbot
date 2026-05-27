@@ -1,0 +1,22 @@
+{
+  "mode": "strict",
+  "auth": {
+    "jwtExpiresIn": "4h",
+    "minimumSecretLength": 48,
+    "requireRbac": true
+  },
+  "validation": {
+    "rejectUnknownCriticalFields": true,
+    "maxBodySize": "512kb"
+  },
+  "promptguard": {
+    "enabled": true,
+    "blockRiskLevel": 15,
+    "maxTokens": 300
+  },
+  "audit": {
+    "enabled": true,
+    "logSecurityEvents": true,
+    "requireTraceId": true
+  }
+}

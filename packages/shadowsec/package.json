@@ -1,0 +1,36 @@
+{
+  "name": "@shadowsec/core",
+  "version": "0.1.0-pilot",
+  "private": true,
+  "description": "Reusable local Security Orchestration and DevSecOps layer for bots, APIs and dashboards.",
+  "main": "index.js",
+  "scripts": {
+    "check": "node scripts/check-package.js",
+    "test": "node --test __tests__/*.test.js",
+    "env:check": "node devsecops/env-check/checkEnv.js"
+  },
+  "keywords": [
+    "devsecops",
+    "security",
+    "promptguard",
+    "hardening",
+    "audit"
+  ],
+  "license": "UNLICENSED",
+  "peerDependencies": {
+    "express": ">=4",
+    "jsonwebtoken": ">=9",
+    "zod": ">=3"
+  },
+  "peerDependenciesMeta": {
+    "express": {
+      "optional": true
+    },
+    "jsonwebtoken": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
+  }
+}

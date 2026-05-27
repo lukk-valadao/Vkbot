@@ -1,0 +1,61 @@
+{
+  "framework": "javascript-app",
+  "root": "/home/lukk/WhataBotz/.agent/security-auditor-antigravity",
+  "summary": {
+    "total": 4,
+    "critical": 1,
+    "high": 3,
+    "medium": 0,
+    "low": 0
+  },
+  "findings": [
+    {
+      "title": "Unsafe HTML rendering pattern",
+      "severity": "high",
+      "confidence": "medium",
+      "status": "probable",
+      "evidence": "dangerouslySetInnerHTML found",
+      "impact": "Potential XSS if fed untrusted content",
+      "affectedFiles": [
+        "scripts/security-audit.js"
+      ],
+      "recommendedFix": "Sanitize content and restrict sources before rendering HTML."
+    },
+    {
+      "title": "LLM endpoint with prompt injection exposure",
+      "severity": "high",
+      "confidence": "medium",
+      "status": "probable",
+      "evidence": "User-controlled content appears to flow into an LLM call",
+      "impact": "Model behavior may be steered to reveal or misuse privileged instructions and tools",
+      "affectedFiles": [
+        "scripts/security-audit.js"
+      ],
+      "recommendedFix": "Separate system instructions, validate tool args, add allowlists, and sanitize or constrain user content."
+    },
+    {
+      "title": "Potential SSRF pattern",
+      "severity": "high",
+      "confidence": "low",
+      "status": "manual-review",
+      "evidence": "Server-side outbound request appears influenced by request parameters",
+      "impact": "Attacker may force calls to internal or unintended hosts",
+      "affectedFiles": [
+        "scripts/security-audit.js"
+      ],
+      "recommendedFix": "Enforce host allowlists and validate URLs before outbound requests."
+    },
+    {
+      "title": "Hardcoded credential material",
+      "severity": "critical",
+      "confidence": "high",
+      "status": "confirmed",
+      "evidence": "Secret-like token or private key marker detected",
+      "impact": "Credential compromise may permit direct unauthorized access",
+      "affectedFiles": [
+        "scripts/security-audit.js"
+      ],
+      "recommendedFix": "Remove from code, rotate credentials, and load via secure server-side environment management."
+    }
+  ]
+}

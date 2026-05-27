@@ -9,6 +9,7 @@ import Flows from './pages/Flows';
 import Database from './pages/Database';
 import Gallery from './pages/Gallery';
 import Login from './pages/Login';
+import ShadowSec from './pages/ShadowSec';
 import SoundNotification from './components/SoundNotification';
 import { getCurrentUser } from './api';
 
@@ -40,11 +41,11 @@ export default function App() {
           <Route path="/settings" element={<Settings />} />
           <Route path="/database" element={<Database />} />
           <Route path="/gallery" element={<Gallery />} />
+          <Route path="/shadowsec" element={<ShadowSec />} />
           <Route path="/login" element={<Login />} />
         </Routes>
       </main>
     </div>
   );
 }
-
 

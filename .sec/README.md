@@ -4,6 +4,8 @@ Esta pasta centraliza documentacao de seguranca, auditoria, hardening, arquitetu
 
 O objetivo e manter os materiais de seguranca fora da raiz do projeto, com rastreabilidade clara e uma ordem de leitura simples para desenvolvimento, auditoria e operacao.
 
+O conteudo desta pasta tambem alimenta o piloto [ShadowSec](../packages/shadowsec/README.md), que transforma os aprendizados deste projeto em uma camada reutilizavel de seguranca para outros sistemas.
+
 ## Como Navegar
 
 ```text

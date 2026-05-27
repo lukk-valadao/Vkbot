@@ -36,6 +36,7 @@ services:
       - ./keygen:/app/keygen
       - ./bot/assets:/app/bot_assets
       - .:/app/host_project:ro
+      - ./packages:/packages:ro
     networks:
       - whatabotz_net
 
@@ -54,6 +55,7 @@ services:
       - ./bot/index.js:/app/index.js
       - ./bot/license.jwt:/app/license.jwt
       - ./keygen:/app/keygen
+      - ./packages:/packages:ro
     env_file: .env
     depends_on:
       db:

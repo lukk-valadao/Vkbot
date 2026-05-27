@@ -102,6 +102,8 @@ Os testes atuais cobrem validacao de entrada, middleware JWT e deteccao basica d
 
 Toda documentacao de seguranca, auditoria, hardening e implementacao DevSecOps esta centralizada em [.sec/README.md](.sec/README.md).
 
+Este projeto tambem e o piloto do [ShadowSec](packages/shadowsec/README.md), uma camada reutilizavel de Security Orchestration e DevSecOps criada a partir das implementacoes de seguranca deste bot.
+
 Leitura recomendada:
 
 1. [.sec/README.md](.sec/README.md)
