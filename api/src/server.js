@@ -13,6 +13,7 @@ const { exec } = require('child_process');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { observability } = require('../../packages/shadowsec');
 const { validateBody, validateParams } = require('./middleware/validationMiddleware');
 const {
     authLoginSchema,
@@ -121,6 +122,7 @@ const pool = new Pool({
     password: process.env.DB_PASSWORD || 'WBotz#Secure!2026',
     port: process.env.DB_PORT || 5432,
 });
+const securityEventStore = observability.createPostgresEventStore(pool);
 
 async function ensureLegacyTables() {
     await pool.query(`
@@ -146,6 +148,39 @@ async function ensureLegacyTables() {
             id SERIAL PRIMARY KEY,
             email VARCHAR(100) NOT NULL UNIQUE,
             criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+    `);
+
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS security_events (
+            id UUID PRIMARY KEY,
+            type VARCHAR(100) NOT NULL,
+            severity VARCHAR(20) NOT NULL,
+            source VARCHAR(100) NOT NULL,
+            trace_id VARCHAR(255),
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            metadata JSONB NOT NULL DEFAULT '{}'::jsonb
+        );
+    `);
+
+    await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_security_events_created_at
+            ON security_events(created_at DESC);
+    `);
+
+    await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_security_events_severity
+            ON security_events(severity, created_at DESC);
+    `);
+
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS security_incidents (
+            id UUID PRIMARY KEY,
+            title VARCHAR(255) NOT NULL,
+            severity VARCHAR(20) NOT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'open',
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
     `);
 
@@ -399,9 +434,11 @@ function quoteIdentifier(identifier) {
 const authMiddleware = (req, res, next) => {
     if (req.path === '/health') return next();
 
-    // 1. Chave de API (Para o Bot e Scripts Internos)
-    const apiKey = req.headers['x-api-key'] || req.query.api_key;
-    if (apiKey && apiKey === process.env.ADMIN_API_KEY) {
+    // 1. Chave de API (Para o Bot, SSE e scripts internos)
+    const apiKey = req.headers['x-api-key'] || req.query.api_key || req.query.token;
+    const validApiKeys = [process.env.ADMIN_API_KEY, process.env.VITE_API_KEY].filter(Boolean);
+
+    if (apiKey && validApiKeys.includes(apiKey)) {
         return next();
     }
 
@@ -480,9 +517,86 @@ app.get('/api/events/stream', (req, res) => {
 app.post('/api/internal/notify', validateBody(internalNotifySchema), async (req, res) => {
     const { type, data } = req.body;
     if (!type) return res.status(400).json({ error: 'Type is required' });
+
+    if (type === 'SHADOWSEC_EVENT') {
+        try {
+            const event = observability.serializeEvent(data);
+            await securityEventStore.append(event);
+            NotificationService.broadcast({ type, data: event, timestamp: new Date() });
+            return res.json({ success: true, eventId: event.id });
+        } catch (err) {
+            console.error('[SHADOWSEC] Failed to persist event:', err.message);
+            return res.status(500).json({ error: 'Failed to persist security event' });
+        }
+    }
     
     NotificationService.broadcast({ type, data, timestamp: new Date() });
     res.json({ success: true });
+});
+
+// === SHADOWSEC SECURITY OBSERVABILITY ===
+app.get('/api/security/events', async (req, res) => {
+    try {
+        const events = await securityEventStore.list({ limit: req.query.limit });
+        res.json(events);
+    } catch (err) {
+        console.error('[SHADOWSEC] Failed to fetch events:', err.message);
+        res.status(500).json({ error: 'Failed to fetch security events' });
+    }
+});
+
+app.get('/api/security/summary', async (req, res) => {
+    try {
+        const summary = await securityEventStore.summary();
+        res.json(summary);
+    } catch (err) {
+        console.error('[SHADOWSEC] Failed to fetch summary:', err.message);
+        res.status(500).json({ error: 'Failed to fetch security summary' });
+    }
+});
+
+app.get('/api/security/incidents', async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT id, title, severity, status, created_at, updated_at
+             FROM security_incidents
+             ORDER BY updated_at DESC
+             LIMIT 100`
+        );
+        res.json(result.rows);
+    } catch (err) {
+        console.error('[SHADOWSEC] Failed to fetch incidents:', err.message);
+        res.status(500).json({ error: 'Failed to fetch security incidents' });
+    }
+});
+
+app.get('/api/security/modules', (req, res) => {
+    res.json([
+        { name: 'PromptGuard', status: 'online' },
+        { name: 'JWT Layer', status: 'online' },
+        { name: 'Policies', status: 'online' },
+        { name: 'Validation', status: 'online' },
+        { name: 'Encryption', status: process.env.SESSION_ENCRYPTION_KEY ? 'online' : 'degraded' },
+        { name: 'Event Store', status: 'online' },
+    ]);
+});
+
+app.get('/api/security/health', async (req, res) => {
+    try {
+        await pool.query('SELECT 1 FROM security_events LIMIT 1');
+        res.json({
+            status: 'online',
+            eventStore: 'online',
+            timestamp: new Date().toISOString(),
+        });
+    } catch (err) {
+        res.status(503).json({
+            status: 'degraded',
+            eventStore: 'offline',
+            error: err.message,
+            timestamp: new Date().toISOString(),
+        });
+    }
 });
 
 // === ROUTES FOR LEADS (COM FILTROS E PAGINAÇÃO) ===
