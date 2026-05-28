@@ -55,9 +55,27 @@ RUN echo 'server { \
         proxy_cache_bypass $http_upgrade; \
     } \
     \
+    # Assets versionados do Vite podem ser cacheados agressivamente. \
+    location /assets/ { \
+        root /usr/share/nginx/html; \
+        add_header Cache-Control "public, max-age=31536000, immutable" always; \
+        try_files $uri =404; \
+    } \
+    \
+    # O HTML da SPA precisa revalidar sempre para evitar frontend antigo no browser. \
+    location = /index.html { \
+        root /usr/share/nginx/html; \
+        add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate" always; \
+        add_header Pragma "no-cache" always; \
+        add_header Expires "0" always; \
+    } \
+    \
     location / { \
         root /usr/share/nginx/html; \
         index index.html index.htm; \
+        add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate" always; \
+        add_header Pragma "no-cache" always; \
+        add_header Expires "0" always; \
         try_files $uri $uri/ /index.html; \
     } \
     \
