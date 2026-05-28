@@ -194,6 +194,15 @@ const KeywordEditor = memo(({ value, onChange, label, placeholder, icon: Icon, c
 
 const normalizeWhatsappDigits = (value = '') => String(value).replace(/\D/g, '');
 
+const makeProfessionalId = (value = '') => String(value)
+  .trim()
+  .toLowerCase()
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^a-z0-9]+/g, '_')
+  .replace(/^_+|_+$/g, '')
+  .slice(0, 50);
+
 const formatWhatsappInput = (value = '') => {
   const digits = normalizeWhatsappDigits(value).slice(0, 13);
 
@@ -1230,12 +1239,14 @@ export default function Settings() {
 
   const handleSaveProfessional = useCallback(async () => {
     if (!profForm) return;
-    if (!profForm.id && !editingItem) {
-      setSystemMessage({ type: 'error', text: 'O ID do barbeiro é obrigatório.' });
-      return;
-    }
     if (!profForm.name) {
       setSystemMessage({ type: 'error', text: 'O nome do barbeiro é obrigatório.' });
+      return;
+    }
+
+    const generatedId = makeProfessionalId(profForm.id || profForm.name);
+    if (!generatedId && !editingItem) {
+      setSystemMessage({ type: 'error', text: 'Informe um nome válido para gerar o ID do barbeiro.' });
       return;
     }
 
@@ -1252,6 +1263,7 @@ export default function Settings() {
       const method = isEdit ? 'PUT' : 'POST';
       const payload = {
         ...profForm,
+        id: isEdit ? profForm.id : generatedId,
         phone: profForm.phone || '',
         whatsapp_number: normalizeWhatsappDigits(profForm.whatsapp_number || profForm.phone || ''),
         notify_new_appointments: profForm.notify_new_appointments ?? true,
@@ -1269,7 +1281,10 @@ export default function Settings() {
         setSystemMessage({ type: 'success', text: 'Perfil atualizado!' });
       } else {
         const err = await res.json();
-        setSystemMessage({ type: 'error', text: err.error || 'Falha ao salvar' });
+        const detail = Array.isArray(err.details) && err.details.length
+          ? `: ${err.details.map(item => `${item.field || 'campo'} ${item.message}`).join(', ')}`
+          : '';
+        setSystemMessage({ type: 'error', text: `${err.error || 'Falha ao salvar'}${detail}` });
       }
     } catch (e) {
       console.error(e);

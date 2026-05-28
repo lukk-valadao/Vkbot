@@ -88,6 +88,7 @@ const professionalSchema = z.object({
   role: optionalSafeString(80),
   phone: optionalSafeString(30),
   whatsapp_number: optionalSafeString(30),
+  notify_new_appointments: z.boolean().optional(),
   specialties: z.array(z.string().max(120)).optional(),
   active: z.boolean().optional(),
   working_hours: z.record(z.any()).optional(),
