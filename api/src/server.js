@@ -1031,7 +1031,7 @@ app.delete('/api/users/:id', async (req, res) => {
 // === ROUTES FOR PROFESSIONALS ===
 app.get('/api/professionals', async (req, res) => {
     try {
-        const result = await pool.query('SELECT p.* FROM professionals p INNER JOIN users u ON u.professional_id = p.id WHERE u.active = true ORDER BY p.name ASC');
+        const result = await pool.query('SELECT p.* FROM professionals p WHERE p.active = true ORDER BY p.name ASC');
         res.json(result.rows);
     } catch (err) {
         console.error(err);
