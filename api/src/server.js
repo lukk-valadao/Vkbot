@@ -221,6 +221,9 @@ async function ensureLegacyTables() {
             id            VARCHAR(50) PRIMARY KEY,
             name          VARCHAR(100) NOT NULL,
             role          VARCHAR(50) DEFAULT 'barbeiro',
+            phone         TEXT,
+            whatsapp_number TEXT,
+            notify_new_appointments BOOLEAN DEFAULT true,
             specialties   JSONB NOT NULL DEFAULT '[]'::jsonb,
             working_hours JSONB NOT NULL DEFAULT '{}'::jsonb,
             active        BOOLEAN DEFAULT true,
@@ -228,6 +231,13 @@ async function ensureLegacyTables() {
             created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+    `);
+
+    await pool.query(`
+        ALTER TABLE professionals
+            ADD COLUMN IF NOT EXISTS phone TEXT,
+            ADD COLUMN IF NOT EXISTS whatsapp_number TEXT,
+            ADD COLUMN IF NOT EXISTS notify_new_appointments BOOLEAN DEFAULT true;
     `);
 
     await pool.query(`
@@ -428,6 +438,28 @@ function quoteIdentifier(identifier) {
         throw new Error(`Invalid database identifier: ${identifier}`);
     }
     return `"${identifier}"`;
+}
+
+function normalizePhoneDigits(value) {
+    return String(value || '').replace(/\D/g, '');
+}
+
+function normalizeProfessionalContactInput(input = {}) {
+    const trimmedPhone = typeof input.phone === 'string' ? input.phone.trim() : '';
+    const phone = trimmedPhone || null;
+    const whatsappDigits = normalizePhoneDigits(input.whatsapp_number || input.phone || '');
+
+    if (whatsappDigits && (whatsappDigits.length < 10 || whatsappDigits.length > 15)) {
+        const error = new Error('WhatsApp number must have between 10 and 15 digits.');
+        error.statusCode = 400;
+        throw error;
+    }
+
+    return {
+        phone,
+        whatsappNumber: whatsappDigits || null,
+        notifyNewAppointments: input.notify_new_appointments !== false,
+    };
 }
 
 // === MIDDLEWARE DE SEGURANÇA ===
@@ -1042,29 +1074,53 @@ app.get('/api/professionals', async (req, res) => {
 app.post('/api/professionals', validateBody(professionalSchema.required({ id: true })), async (req, res) => {
     const { id, name, role, specialties, active, working_hours, metadata } = req.body;
     try {
+        const contact = normalizeProfessionalContactInput(req.body);
         const result = await pool.query(
-            'INSERT INTO professionals (id, name, role, specialties, active, working_hours, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *',
-            [id, name, role || 'barbeiro', JSON.stringify(specialties || []), active !== false, JSON.stringify(working_hours || {}), JSON.stringify(metadata || {})]
+            'INSERT INTO professionals (id, name, role, phone, whatsapp_number, notify_new_appointments, specialties, active, working_hours, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *',
+            [
+                id,
+                name,
+                role || 'barbeiro',
+                contact.phone,
+                contact.whatsappNumber,
+                contact.notifyNewAppointments,
+                JSON.stringify(specialties || []),
+                active !== false,
+                JSON.stringify(working_hours || {}),
+                JSON.stringify(metadata || {}),
+            ]
         );
         res.status(201).json(result.rows[0]);
     } catch (err) {
         console.error(err);
-        res.status(500).json({ error: 'Failed to create professional' });
+        res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Failed to create professional' });
     }
 });
 
 app.put('/api/professionals/:id', validateBody(professionalSchema.omit({ id: true })), async (req, res) => {
     const { name, role, specialties, active, working_hours, metadata } = req.body;
     try {
+        const contact = normalizeProfessionalContactInput(req.body);
         const result = await pool.query(
-            'UPDATE professionals SET name = $1, role = $2, specialties = $3, active = $4, working_hours = $5, metadata = $6, updated_at = CURRENT_TIMESTAMP WHERE id = $7 RETURNING *',
-            [name, role, JSON.stringify(specialties || []), active, JSON.stringify(working_hours || {}), JSON.stringify(metadata || {}), req.params.id]
+            'UPDATE professionals SET name = $1, role = $2, phone = $3, whatsapp_number = $4, notify_new_appointments = $5, specialties = $6, active = $7, working_hours = $8, metadata = $9, updated_at = CURRENT_TIMESTAMP WHERE id = $10 RETURNING *',
+            [
+                name,
+                role,
+                contact.phone,
+                contact.whatsappNumber,
+                contact.notifyNewAppointments,
+                JSON.stringify(specialties || []),
+                active,
+                JSON.stringify(working_hours || {}),
+                JSON.stringify(metadata || {}),
+                req.params.id,
+            ]
         );
         if (result.rowCount === 0) return res.status(404).json({ error: 'Professional not found' });
         res.json(result.rows[0]);
     } catch (err) {
         console.error(err);
-        res.status(500).json({ error: 'Failed to update professional' });
+        res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Failed to update professional' });
     }
 });
 

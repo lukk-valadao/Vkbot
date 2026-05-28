@@ -192,6 +192,18 @@ const KeywordEditor = memo(({ value, onChange, label, placeholder, icon: Icon, c
    );
  });
 
+const normalizeWhatsappDigits = (value = '') => String(value).replace(/\D/g, '');
+
+const formatWhatsappInput = (value = '') => {
+  const digits = normalizeWhatsappDigits(value).slice(0, 13);
+
+  if (!digits) return '';
+  if (digits.length <= 2) return `(${digits}`;
+  if (digits.length <= 7) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+  if (digits.length <= 11) return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+  return `+${digits.slice(0, 2)} (${digits.slice(2, 4)}) ${digits.slice(4, 9)}-${digits.slice(9)}`;
+};
+
 
 const ProfessionalModal = memo(({ show, onClose, onSave, editingItem, onDelete, form, setForm }) => {
    if (!show || !form) return null;
@@ -240,6 +252,42 @@ const ProfessionalModal = memo(({ show, onClose, onSave, editingItem, onDelete, 
              </select>
            </div>
            <div className="space-y-2">
+             <label className="text-[10px] font-black text-neutral-400 uppercase tracking-widest px-1">Telefone</label>
+             <input
+               type="text"
+               value={form.phone || ''}
+               onChange={(e) => {
+                 const masked = formatWhatsappInput(e.target.value);
+                 setForm({
+                   ...form,
+                   phone: masked,
+                 });
+               }}
+               className="w-full bg-[#0A0A0A] border border-[#262626] rounded-2xl px-6 py-4 focus:outline-none focus:border-emerald-500/50 text-white text-sm"
+               placeholder="(41) 3333-3333"
+               inputMode="tel"
+             />
+             <p className="text-[10px] text-neutral-500 px-1">Número de contato do profissional.</p>
+           </div>
+           <div className="space-y-2">
+             <label className="text-[10px] font-black text-neutral-400 uppercase tracking-widest px-1">WhatsApp</label>
+             <input
+               type="text"
+               value={form.whatsapp_number || ''}
+               onChange={(e) => {
+                 const masked = formatWhatsappInput(e.target.value);
+                 setForm({
+                   ...form,
+                   whatsapp_number: masked,
+                 });
+               }}
+               className="w-full bg-[#0A0A0A] border border-[#262626] rounded-2xl px-6 py-4 focus:outline-none focus:border-emerald-500/50 text-white text-sm"
+               placeholder="(41) 99999-9999"
+               inputMode="tel"
+             />
+             <p className="text-[10px] text-neutral-500 px-1">Número usado para avisos automáticos de novos agendamentos.</p>
+           </div>
+           <div className="space-y-2">
              <label className="text-[10px] font-black text-neutral-400 uppercase tracking-widest px-1">Status de Serviço (Gerido em Usuários)</label>
              <div className="flex items-center gap-4 pt-2">
                <div
@@ -259,6 +307,32 @@ const ProfessionalModal = memo(({ show, onClose, onSave, editingItem, onDelete, 
                  </button>
                )}
              </div>
+           </div>
+         </div>
+
+         <div className="pt-8 border-t border-[#262626]">
+           <div className="flex items-center justify-between gap-4 p-5 rounded-2xl bg-white/[0.03] border border-[#262626]">
+             <div className="space-y-1">
+               <p className="text-xs font-black text-white uppercase tracking-[0.2em]">Notificações de Agenda</p>
+               <p className="text-sm text-neutral-400">Receber avisos automáticos quando novos agendamentos forem atribuídos a este barbeiro.</p>
+             </div>
+             <button
+               type="button"
+               onClick={() => setForm({ ...form, notify_new_appointments: !(form.notify_new_appointments !== false) })}
+               className={`relative inline-flex h-8 w-14 items-center rounded-full border transition-all ${
+                 form.notify_new_appointments !== false
+                   ? 'bg-emerald-500/20 border-emerald-500/30'
+                   : 'bg-white/5 border-[#262626]'
+               }`}
+             >
+               <span
+                 className={`inline-block h-6 w-6 transform rounded-full transition-transform ${
+                   form.notify_new_appointments !== false
+                     ? 'translate-x-7 bg-emerald-400'
+                     : 'translate-x-1 bg-neutral-500'
+                 }`}
+               />
+             </button>
            </div>
          </div>
 
@@ -547,7 +621,7 @@ const UserModal = memo(({ show, onClose, onSave, editingItem, form, setForm, pro
               autoComplete="off"
             />
           </div>
-          {!editingItem && form.role !== 'professional' && (
+          {!editingItem && (
             <div className="space-y-2">
               <label className="text-[10px] font-black text-neutral-400 uppercase tracking-widest px-1">Senha Inicial</label>
               <input
@@ -556,7 +630,9 @@ const UserModal = memo(({ show, onClose, onSave, editingItem, form, setForm, pro
                 onChange={(e) => setForm({ ...form, password: e.target.value })}
                 className="w-full bg-[#0A0A0A] border border-[#262626] rounded-2xl px-6 py-4 focus:outline-none focus:border-emerald-500/50 text-white text-sm"
                 placeholder="********"
+                autoComplete="new-password"
               />
+              <p className="text-[10px] text-neutral-500 px-1">A senha deve ter pelo menos 8 caracteres. Opcional para profissionais.</p>
             </div>
           )}
           <CustomSelect
@@ -1059,13 +1135,26 @@ export default function Settings() {
   const handleOpenProfModal = useCallback((prof = null) => {
     setEditingItem(prof);
     setProfForm(prof ? JSON.parse(JSON.stringify(prof)) : {
-      id: '', name: '', role: 'barbeiro', specialties: [], active: true,
+      id: '', name: '', role: 'barbeiro', phone: '', whatsapp_number: '', notify_new_appointments: true, specialties: [], active: true,
       working_hours: {
         seg: ["09:00-12:00", "13:00-19:00"], ter: ["09:00-12:00", "13:00-19:00"],
         qua: ["09:00-12:00", "13:00-19:00"], qui: ["09:00-12:00", "13:00-19:00"],
         sex: ["09:00-12:00", "13:00-20:00"], sab: ["09:00-12:00", "13:00-18:00"], dom: []
       }
     });
+    if (prof) {
+      const cloned = JSON.parse(JSON.stringify(prof));
+      setProfForm({
+        ...cloned,
+        phone: cloned.phone ? formatWhatsappInput(cloned.phone) : '',
+        whatsapp_number: cloned.whatsapp_number
+          ? formatWhatsappInput(cloned.whatsapp_number)
+          : cloned.phone
+            ? formatWhatsappInput(cloned.phone)
+            : '',
+        notify_new_appointments: cloned.notify_new_appointments ?? true,
+      });
+    }
     setShowProfModal(true);
   }, []);
 
@@ -1090,6 +1179,9 @@ export default function Settings() {
         id: suggestedId,
         name: u.name,
         role: u.cargo || 'barbeiro',
+        phone: '',
+        whatsapp_number: '',
+        notify_new_appointments: true,
         specialties: [],
         active: true,
         working_hours: {
@@ -1138,16 +1230,37 @@ export default function Settings() {
 
   const handleSaveProfessional = useCallback(async () => {
     if (!profForm) return;
+    if (!profForm.id && !editingItem) {
+      setSystemMessage({ type: 'error', text: 'O ID do barbeiro é obrigatório.' });
+      return;
+    }
+    if (!profForm.name) {
+      setSystemMessage({ type: 'error', text: 'O nome do barbeiro é obrigatório.' });
+      return;
+    }
+
+    const whatsappDigits = normalizeWhatsappDigits(profForm.whatsapp_number || profForm.phone || '');
+    if ((profForm.whatsapp_number || profForm.phone) && (whatsappDigits.length < 10 || whatsappDigits.length > 15)) {
+      setSystemMessage({ type: 'error', text: 'Informe um WhatsApp válido com DDD. Exemplo: (41) 99999-9999.' });
+      return;
+    }
+
     setIsGestaoLoading(true);
     try {
       const isEdit = !!editingItem;
       const url = isEdit ? `${API_URL}/api/professionals/${editingItem.id}` : `${API_URL}/api/professionals`;
       const method = isEdit ? 'PUT' : 'POST';
+      const payload = {
+        ...profForm,
+        phone: profForm.phone || '',
+        whatsapp_number: normalizeWhatsappDigits(profForm.whatsapp_number || profForm.phone || ''),
+        notify_new_appointments: profForm.notify_new_appointments ?? true,
+      };
 
       const res = await fetchWithAuth(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(profForm)
+        body: JSON.stringify(payload)
       });
 
       if (res.ok) {
@@ -1316,9 +1429,20 @@ export default function Settings() {
       setSystemMessage({ type: 'error', text: 'O campo Nível de Acesso (Role) é obrigatório.' });
       return;
     }
-    if (!editingItem && !userForm.password) {
-      setSystemMessage({ type: 'error', text: 'O campo Senha é obrigatório para novos usuários.' });
-      return;
+    if (!editingItem) {
+      // For non-professionals, password is required on creation
+      if (userForm.role !== 'professional') {
+        if (!userForm.password || userForm.password.length < 8) {
+          setSystemMessage({ type: 'error', text: 'O campo Senha é obrigatório para novos usuários e deve ter pelo menos 8 caracteres.' });
+          return;
+        }
+      } else {
+        // For professionals, password is optional but if provided must meet minimum length
+        if (userForm.password && userForm.password.length < 8) {
+          setSystemMessage({ type: 'error', text: 'A senha deve ter ao menos 8 caracteres.' });
+          return;
+        }
+      }
     }
     if (!userForm.cargo) {
       setSystemMessage({ type: 'error', text: 'O campo Cargo/Função é obrigatório. Por favor, preencha-o.' });
@@ -1331,10 +1455,25 @@ export default function Settings() {
       const url = isEdit ? `${API_URL}/api/users/${editingItem.id}` : `${API_URL}/api/users`;
       const method = isEdit ? 'PUT' : 'POST';
 
+      // Build a minimal, clean payload to avoid sending empty strings or extra fields
+      const payload = {
+        name: userForm.name,
+        role: userForm.role,
+        cargo: userForm.cargo,
+      };
+
+      // optional fields
+      if (userForm.email && userForm.email.trim()) payload.email = userForm.email.trim();
+      if (!editingItem && userForm.password) payload.password = userForm.password;
+      // only include professional_id when set (not empty string or 'Nenhum')
+      if (userForm.professional_id) payload.professional_id = userForm.professional_id;
+      // company_id is managed server-side normally; include only if meaningful
+      if (userForm.company_id) payload.company_id = userForm.company_id;
+
       const res = await fetchWithAuth(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(userForm)
+        body: JSON.stringify(payload)
       });
 
       if (res.ok) {

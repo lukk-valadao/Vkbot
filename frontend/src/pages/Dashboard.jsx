@@ -1,16 +1,314 @@
 import { useEffect, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { MessageSquare, CheckCircle, AlertTriangle, TrendingUp, Brain, Percent, Power, PowerOff, RefreshCw, Activity, Calendar } from 'lucide-react';
+import {
+  Activity,
+  AlertTriangle,
+  Brain,
+  Calendar,
+  CheckCircle2,
+  Clock3,
+  KanbanSquare,
+  ListFilter,
+  MessageCircleMore,
+  MessageSquare,
+  Percent,
+  Power,
+  PowerOff,
+  RefreshCw,
+  TrendingUp,
+} from 'lucide-react';
 import { API_URL, fetchWithAuth } from '../api';
 import { getProfessionalColor, getProfessionalColorLegend } from '../utils/colorHelper';
+
+const appointmentStatusMeta = {
+  scheduled: { label: 'Agendado', tone: 'bg-sky-500/10 text-sky-300 border-sky-500/20' },
+  confirmed: { label: 'Confirmado', tone: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' },
+  cancelled: { label: 'Cancelado', tone: 'bg-rose-500/10 text-rose-300 border-rose-500/20' },
+  completed: { label: 'Concluído', tone: 'bg-violet-500/10 text-violet-300 border-violet-500/20' },
+  no_show: { label: 'Faltou', tone: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
+};
+
+const appointmentColumns = [
+  { key: 'scheduled', title: 'Agendados' },
+  { key: 'confirmed', title: 'Confirmados' },
+  { key: 'completed', title: 'Concluídos' },
+];
+
+const messageStatusMeta = {
+  novo: { label: 'Novo', tone: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20', bucket: 'novo' },
+  pending: { label: 'Pendente', tone: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20', bucket: 'novo' },
+  em_andamento: { label: 'Em andamento', tone: 'bg-amber-500/10 text-amber-300 border-amber-500/20', bucket: 'em_andamento' },
+  open: { label: 'Em aberto', tone: 'bg-amber-500/10 text-amber-300 border-amber-500/20', bucket: 'em_andamento' },
+  completed: { label: 'Resolvido', tone: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20', bucket: 'resolvido' },
+  resolved: { label: 'Resolvido', tone: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20', bucket: 'resolvido' },
+  confirmed: { label: 'Convertido', tone: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20', bucket: 'resolvido' },
+  cancelled: { label: 'Cancelado', tone: 'bg-rose-500/10 text-rose-300 border-rose-500/20', bucket: 'arquivado' },
+  archived: { label: 'Arquivado', tone: 'bg-neutral-500/10 text-neutral-300 border-neutral-500/20', bucket: 'arquivado' },
+};
+
+const messageColumns = [
+  { key: 'novo', title: 'Novas' },
+  { key: 'em_andamento', title: 'Em andamento' },
+  { key: 'resolvido', title: 'Resolvidas' },
+  { key: 'arquivado', title: 'Arquivadas' },
+];
+
+function formatDay(value) {
+  if (!value) return '-';
+  return new Date(value).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
+}
+
+function formatDateTime(value, fallbackTime = '') {
+  if (!value && !fallbackTime) return '-';
+  const date = value ? new Date(value) : null;
+  const day = date && !Number.isNaN(date.getTime())
+    ? date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+    : value;
+  const time = fallbackTime ? String(fallbackTime).slice(0, 5) : (date ? date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '');
+  return `${day}${time ? ` às ${time}` : ''}`;
+}
+
+function getAppointmentMeta(status) {
+  return appointmentStatusMeta[status] || { label: status || 'Sem status', tone: 'bg-neutral-500/10 text-neutral-300 border-neutral-500/20' };
+}
+
+function getLeadStatus(lead) {
+  const latestRequest = Array.isArray(lead.requests) ? lead.requests[0] : null;
+  const raw = String(latestRequest?.status || 'novo').toLowerCase();
+  const normalized = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, '_');
+
+  const meta = messageStatusMeta[normalized] || {
+    label: latestRequest?.status || 'Novo',
+    tone: 'bg-neutral-500/10 text-neutral-300 border-neutral-500/20',
+    bucket: 'em_andamento',
+  };
+
+  return {
+    ...meta,
+    raw: latestRequest?.status || 'novo',
+    flow: latestRequest?.tipo_fluxo || lead.tipo_fluxo || 'mensagem',
+    protocol: latestRequest?.protocolo || lead.protocolo || null,
+  };
+}
+
+function getLeadPreview(lead) {
+  const latestRequest = Array.isArray(lead.requests) ? lead.requests[0] : null;
+  const candidate = latestRequest?.historico_resumo || lead.historico_resumo || latestRequest?.detalhes || lead.detalhes;
+
+  if (Array.isArray(candidate)) return candidate.filter(Boolean).slice(0, 1).join(' ');
+  if (candidate && typeof candidate === 'object') return Object.values(candidate).filter(Boolean).slice(0, 1).join(' ');
+  if (typeof candidate === 'string') return candidate;
+  return 'Sem resumo recente disponível.';
+}
+
+function SegmentButton({ active, onClick, icon: Icon, children }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-sm transition-colors ${
+        active
+          ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+          : 'bg-white/[0.03] text-neutral-400 border-[#262626] hover:text-white hover:bg-white/[0.06]'
+      }`}
+    >
+      <Icon className="w-4 h-4" />
+      {children}
+    </button>
+  );
+}
+
+function SectionHeader({ title, subtitle, count }) {
+  return (
+    <div className="flex items-end justify-between gap-4 mb-5">
+      <div>
+        <h2 className="text-lg font-semibold text-white">{title}</h2>
+        <p className="text-sm text-neutral-500 mt-1">{subtitle}</p>
+      </div>
+      <span className="text-xs uppercase tracking-widest text-neutral-500">{count} itens</span>
+    </div>
+  );
+}
+
+function AppointmentCard({ appointment }) {
+  const status = getAppointmentMeta(appointment.status);
+  const profColor = getProfessionalColor(appointment.professional_id || appointment.professional_name);
+
+  return (
+    <article className="border border-[#262626] rounded-xl bg-white/[0.03] p-4 space-y-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-white truncate">{appointment.customer_name || 'Cliente sem nome'}</p>
+          <p className="text-xs text-neutral-500 mt-1">{appointment.service_name}</p>
+        </div>
+        <span className={`px-2 py-1 rounded-md border text-[10px] font-black uppercase ${status.tone}`}>
+          {status.label}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <span className="flex items-center gap-2 text-neutral-400"><Clock3 className="w-4 h-4" /> {formatDateTime(appointment.appointment_date, appointment.appointment_time)}</span>
+        <span className="flex items-center gap-2"><span className={`px-2.5 py-1 rounded-md border text-[10px] font-semibold uppercase ${profColor.bg} ${profColor.text} ${profColor.border}`}>{appointment.professional_name || 'Sem barbeiro'}</span></span>
+      </div>
+
+      <div className="flex items-center justify-between text-xs">
+        <span className="text-neutral-500 truncate">{appointment.customer_phone || 'Sem telefone'}</span>
+        <span className="font-mono text-white">R$ {Number(appointment.total_price || 0).toFixed(2)}</span>
+      </div>
+    </article>
+  );
+}
+
+function LeadCard({ lead }) {
+  const status = getLeadStatus(lead);
+  const preview = getLeadPreview(lead);
+
+  return (
+    <article className="border border-[#262626] rounded-xl bg-white/[0.03] p-4 space-y-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-white truncate">{lead.nome || 'Contato sem nome'}</p>
+          <p className="text-xs text-neutral-500 mt-1 truncate">{status.flow}</p>
+        </div>
+        <span className={`px-2 py-1 rounded-md border text-[10px] font-black uppercase ${status.tone}`}>
+          {status.label}
+        </span>
+      </div>
+
+      <p className="text-sm text-neutral-300 line-clamp-3 min-h-[3.75rem]">{preview}</p>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-neutral-400">
+        <span className="flex items-center gap-2"><Clock3 className="w-4 h-4" /> {formatDateTime(lead.salvo_em)}</span>
+        <span className="flex items-center gap-2"><MessageCircleMore className="w-4 h-4" /> {lead.telefone || 'Sem telefone'}</span>
+      </div>
+
+      <div className="text-xs text-neutral-500 truncate">
+        {status.protocol ? `Protocolo ${status.protocol}` : 'Sem protocolo'}
+      </div>
+    </article>
+  );
+}
+
+function AppointmentKanban({ appointments }) {
+  return (
+    <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+      {appointmentColumns.map(column => {
+        const items = appointments.filter(item => item.status === column.key);
+        return (
+          <section key={column.key} className="border border-[#262626] rounded-xl bg-black/20 p-4">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-semibold text-white">{column.title}</h3>
+              <span className="text-xs text-neutral-500">{items.length}</span>
+            </div>
+            <div className="space-y-3">
+              {items.length ? items.map(item => <AppointmentCard key={item.id} appointment={item} />) : (
+                <div className="border border-dashed border-[#262626] rounded-xl px-4 py-8 text-center text-sm text-neutral-500">
+                  Nada aqui agora.
+                </div>
+              )}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function LeadKanban({ leads }) {
+  return (
+    <div className="grid grid-cols-1 xl:grid-cols-4 gap-4">
+      {messageColumns.map(column => {
+        const items = leads.filter(item => getLeadStatus(item).bucket === column.key);
+        return (
+          <section key={column.key} className="border border-[#262626] rounded-xl bg-black/20 p-4">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-semibold text-white">{column.title}</h3>
+              <span className="text-xs text-neutral-500">{items.length}</span>
+            </div>
+            <div className="space-y-3">
+              {items.length ? items.map(item => <LeadCard key={item.id} lead={item} />) : (
+                <div className="border border-dashed border-[#262626] rounded-xl px-4 py-8 text-center text-sm text-neutral-500">
+                  Nada aqui agora.
+                </div>
+              )}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function OverviewList({ appointments, leads }) {
+  return (
+    <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+      <section className="bg-[#0A0A0A] p-5 rounded-2xl border border-[#262626]">
+        <SectionHeader
+          title="Agendamentos Recentes"
+          subtitle="Os mesmos itens da agenda, puxados para a Visão Geral."
+          count={appointments.length}
+        />
+        <div className="space-y-3">
+          {appointments.length ? appointments.map(item => <AppointmentCard key={item.id} appointment={item} />) : (
+            <div className="border border-dashed border-[#262626] rounded-xl px-4 py-8 text-center text-sm text-neutral-500">
+              Nenhum agendamento recente.
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="bg-[#0A0A0A] p-5 rounded-2xl border border-[#262626]">
+        <SectionHeader
+          title="Mensagens e Leads"
+          subtitle="Contatos recentes com o estado atual do atendimento."
+          count={leads.length}
+        />
+        <div className="space-y-3">
+          {leads.length ? leads.map(item => <LeadCard key={item.id} lead={item} />) : (
+            <div className="border border-dashed border-[#262626] rounded-xl px-4 py-8 text-center text-sm text-neutral-500">
+              Nenhuma mensagem recente.
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function ProfessionalLegend({ professionals }) {
+  if (!Array.isArray(professionals) || professionals.length === 0) {
+    return null;
+  }
+
+  const legend = getProfessionalColorLegend(professionals);
+
+  return (
+    <section className="bg-[#0A0A0A] p-5 rounded-2xl border border-[#262626]">
+      <h3 className="text-sm font-semibold text-white mb-4">Legenda de Barbeiros</h3>
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3">
+        {legend.map((item, idx) => (
+          <div key={item.id || idx} className="flex items-center gap-2 min-w-0">
+            <div className={`w-3 h-3 rounded-full flex-shrink-0 ${item.color.bg.replace(/\/\d+/, '')} border ${item.color.border}`} />
+            <span className="text-xs text-neutral-300 truncate">{item.professional}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export default function Dashboard() {
   const [metrics, setMetrics] = useState([]);
   const [botStatus, setBotStatus] = useState({ running: false, status: 'loading' });
   const [loadingAction, setLoadingAction] = useState(null);
-  const [totalAppointments, setTotalAppointments] = useState(0);
+  const [appointments, setAppointments] = useState([]);
+  const [leads, setLeads] = useState([]);
   const [professionals, setProfessionals] = useState([]);
-  
+  const [overviewFilter, setOverviewFilter] = useState('all');
+  const [viewMode, setViewMode] = useState('list');
+
   const fetchMetrics = () => {
     fetchWithAuth(`${API_URL}/api/metrics`)
       .then(r => r.json())
@@ -25,10 +323,17 @@ export default function Dashboard() {
       .catch(e => console.error(e));
   };
 
-  const fetchAppointmentsCount = () => {
-    fetchWithAuth(`${API_URL}/api/appointments?limit=1`)
+  const fetchAppointments = () => {
+    fetchWithAuth(`${API_URL}/api/appointments?limit=12`)
       .then(r => r.json())
-      .then(d => setTotalAppointments(d.pagination?.total || 0))
+      .then(d => setAppointments(Array.isArray(d.data) ? d.data : []))
+      .catch(e => console.error(e));
+  };
+
+  const fetchLeads = () => {
+    fetchWithAuth(`${API_URL}/api/leads?limit=12`)
+      .then(r => r.json())
+      .then(d => setLeads(Array.isArray(d.data) ? d.data : []))
       .catch(e => console.error(e));
   };
 
@@ -42,10 +347,10 @@ export default function Dashboard() {
   useEffect(() => {
     fetchMetrics();
     fetchBotStatus();
-    fetchAppointmentsCount();
+    fetchAppointments();
+    fetchLeads();
     fetchProfessionals();
-    
-    // Polling do status do bot a cada 10 segundos
+
     const interval = setInterval(fetchBotStatus, 10000);
     return () => clearInterval(interval);
   }, []);
@@ -56,10 +361,9 @@ export default function Dashboard() {
       const res = await fetchWithAuth(`${API_URL}/api/bot/control`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action })
+        body: JSON.stringify({ action }),
       });
       if (res.ok) {
-        // Aguarda um pouco para o container mudar de estado antes de atualizar
         setTimeout(fetchBotStatus, 2000);
       }
     } catch (e) {
@@ -76,78 +380,131 @@ export default function Dashboard() {
   const totalIA = metrics.reduce((acc, curr) => acc + (curr.ia_requests || 0), 0);
   const iaRate = totalIA + fallbacks > 0 ? Math.round((totalIA / (totalIA + fallbacks)) * 100) : 0;
 
+  const totalAppointments = appointments.length;
+  const confirmedAppointments = appointments.filter(item => item.status === 'confirmed').length;
+  const freshMessages = leads.filter(item => getLeadStatus(item).bucket === 'novo').length;
+  const activeConversations = leads.filter(item => getLeadStatus(item).bucket === 'em_andamento').length;
+
   const statCards = [
-    { title: 'Total de Mensagens', value: totalMsg, icon: MessageSquare, color: 'text-blue-400', bg: 'bg-blue-400/10' },
-    { title: 'Agendamentos (Total)', value: totalAppointments, icon: Calendar, color: 'text-yellow-400', bg: 'bg-yellow-400/10' },
-    { title: 'Respostas com Sucesso', value: totalCorrect, icon: CheckCircle, color: 'text-emerald-400', bg: 'bg-emerald-400/10' },
-    { title: 'Leads (Dúvidas/Mensagens)', value: flowSuccess, icon: TrendingUp, color: 'text-purple-400', bg: 'bg-purple-400/10' },
-    { title: 'Respostas da IA', value: totalIA, icon: Brain, color: 'text-violet-400', bg: 'bg-violet-400/10' },
-    { title: 'Fallbacks (Não Mapeados)', value: fallbacks, icon: AlertTriangle, color: 'text-orange-400', bg: 'bg-orange-400/10' },
+    { title: 'Mensagens no Radar', value: totalMsg, note: `${freshMessages} novas agora`, icon: MessageSquare, color: 'text-blue-400', bg: 'bg-blue-400/10' },
+    { title: 'Agendamentos na Tela', value: totalAppointments, note: `${confirmedAppointments} confirmados`, icon: Calendar, color: 'text-yellow-400', bg: 'bg-yellow-400/10' },
+    { title: 'Respostas com Sucesso', value: totalCorrect, note: `${flowSuccess} fluxos concluídos`, icon: CheckCircle2, color: 'text-emerald-400', bg: 'bg-emerald-400/10' },
+    { title: 'Conversas em Curso', value: activeConversations, note: `${fallbacks} fallbacks`, icon: TrendingUp, color: 'text-cyan-400', bg: 'bg-cyan-400/10' },
+    { title: 'Respostas da IA', value: totalIA, note: `${iaRate}% de aderência`, icon: Brain, color: 'text-violet-400', bg: 'bg-violet-400/10' },
+    { title: 'Fallbacks', value: fallbacks, note: `${Math.max(0, freshMessages - activeConversations)} pendências frias`, icon: AlertTriangle, color: 'text-orange-400', bg: 'bg-orange-400/10' },
   ];
 
+  const renderOverviewContent = () => {
+    if (overviewFilter === 'appointments') {
+      return (
+        <section className="bg-[#0A0A0A] p-5 rounded-2xl border border-[#262626]">
+          <SectionHeader
+            title="Painel de Agendamentos"
+            subtitle="Leitura rápida da agenda dentro da Visão Geral."
+            count={appointments.length}
+          />
+          {viewMode === 'kanban' ? <AppointmentKanban appointments={appointments} /> : (
+            <div className="space-y-3">{appointments.map(item => <AppointmentCard key={item.id} appointment={item} />)}</div>
+          )}
+        </section>
+      );
+    }
+
+    if (overviewFilter === 'messages') {
+      return (
+        <section className="bg-[#0A0A0A] p-5 rounded-2xl border border-[#262626]">
+          <SectionHeader
+            title="Painel de Mensagens"
+            subtitle="Leads recentes com etapa atual visível."
+            count={leads.length}
+          />
+          {viewMode === 'kanban' ? <LeadKanban leads={leads} /> : (
+            <div className="space-y-3">{leads.map(item => <LeadCard key={item.id} lead={item} />)}</div>
+          )}
+        </section>
+      );
+    }
+
+    if (viewMode === 'kanban') {
+      return (
+        <div className="space-y-6">
+          <section className="bg-[#0A0A0A] p-5 rounded-2xl border border-[#262626]">
+            <SectionHeader title="Agendamentos em Kanban" subtitle="A agenda organizada por etapa operacional." count={appointments.length} />
+            <AppointmentKanban appointments={appointments} />
+          </section>
+          <section className="bg-[#0A0A0A] p-5 rounded-2xl border border-[#262626]">
+            <SectionHeader title="Mensagens em Kanban" subtitle="Conversas distribuídas pelo estado atual." count={leads.length} />
+            <LeadKanban leads={leads} />
+          </section>
+        </div>
+      );
+    }
+
+    return <OverviewList appointments={appointments} leads={leads} />;
+  };
 
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
       <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-[#262626] pb-6">
         <div>
           <h1 className="text-3xl font-bold text-white">Visão Geral</h1>
-          <p className="text-neutral-400 mt-1">Acompanhe a performance do seu Whatabotz em tempo real.</p>
+          <p className="text-neutral-400 mt-1">Mensagens, agenda e operação no mesmo quadro de leitura.</p>
         </div>
 
-        {/* Card de Controle de Sistema */}
         <div className="bg-[#0A0A0A] p-4 rounded-2xl border border-[#262626] flex items-center gap-6">
           <div className="flex items-center gap-3 pr-6 border-r border-[#262626]">
-             <div className={`p-2 rounded-full ${botStatus.running ? 'bg-emerald-500/20 text-emerald-400 animate-pulse' : 'bg-red-500/20 text-red-400'}`}>
-               <Activity className="w-5 h-5" />
-             </div>
-             <div>
-               <p className="text-[10px] uppercase font-bold text-neutral-400 tracking-widest">Status do Bot</p>
-               <p className={`text-sm font-bold ${botStatus.running ? 'text-emerald-400' : 'text-red-400'}`}>
-                 {botStatus.running ? 'ONLINE' : 'OFFLINE'}
-               </p>
-             </div>
+            <div className={`p-2 rounded-full ${botStatus.running ? 'bg-emerald-500/20 text-emerald-400 animate-pulse' : 'bg-red-500/20 text-red-400'}`}>
+              <Activity className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-[10px] uppercase font-bold text-neutral-400 tracking-widest">Status do Bot</p>
+              <p className={`text-sm font-bold ${botStatus.running ? 'text-emerald-400' : 'text-red-400'}`}>
+                {botStatus.running ? 'ONLINE' : 'OFFLINE'}
+              </p>
+            </div>
           </div>
-          
+
           <div className="flex gap-2">
-             {!botStatus.running ? (
-               <button 
-                 onClick={() => handleBotControl('start')}
-                 disabled={loadingAction === 'start'}
-                 className="p-3 bg-emerald-500 text-secondary rounded-xl hover:scale-105 active:scale-95 transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-50"
-                 title="Ligar Bot"
-               >
-                 {loadingAction === 'start' ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Power className="w-5 h-5" />}
-               </button>
-             ) : (
-               <button 
-                 onClick={() => handleBotControl('stop')}
-                 disabled={loadingAction === 'stop'}
-                 className="p-3 bg-red-500/10 text-red-400 border border-red-500/20 rounded-xl hover:bg-red-500/20 transition-all disabled:opacity-50"
-                 title="Desligar Bot"
-               >
-                 {loadingAction === 'stop' ? <RefreshCw className="w-5 h-5 animate-spin" /> : <PowerOff className="w-5 h-5" />}
-               </button>
-             )}
-             
-             <button 
-               onClick={() => handleBotControl('restart')}
-               disabled={loadingAction === 'restart' || !botStatus.running}
-               className="p-3 bg-white/5 text-textMuted border border-white/10 rounded-xl hover:bg-white/10 transition-all disabled:opacity-30"
-               title="Reiniciar Bot"
-             >
-               <RefreshCw className={`w-5 h-5 ${loadingAction === 'restart' ? 'animate-spin' : ''}`} />
-             </button>
+            {!botStatus.running ? (
+              <button
+                onClick={() => handleBotControl('start')}
+                disabled={loadingAction === 'start'}
+                className="p-3 bg-emerald-500 text-white rounded-xl hover:scale-105 active:scale-95 transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-50"
+                title="Ligar Bot"
+              >
+                {loadingAction === 'start' ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Power className="w-5 h-5" />}
+              </button>
+            ) : (
+              <button
+                onClick={() => handleBotControl('stop')}
+                disabled={loadingAction === 'stop'}
+                className="p-3 bg-red-500/10 text-red-400 border border-red-500/20 rounded-xl hover:bg-red-500/20 transition-all disabled:opacity-50"
+                title="Desligar Bot"
+              >
+                {loadingAction === 'stop' ? <RefreshCw className="w-5 h-5 animate-spin" /> : <PowerOff className="w-5 h-5" />}
+              </button>
+            )}
+
+            <button
+              onClick={() => handleBotControl('restart')}
+              disabled={loadingAction === 'restart' || !botStatus.running}
+              className="p-3 bg-white/5 text-neutral-300 border border-white/10 rounded-xl hover:bg-white/10 transition-all disabled:opacity-30"
+              title="Reiniciar Bot"
+            >
+              <RefreshCw className={`w-5 h-5 ${loadingAction === 'restart' ? 'animate-spin' : ''}`} />
+            </button>
           </div>
         </div>
       </header>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {statCards.map((stat, i) => (
-          <div key={i} className="bg-[#0A0A0A] p-6 rounded-2xl border border-[#262626]">
-            <div className="flex justify-between items-start">
+        {statCards.map((stat) => (
+          <div key={stat.title} className="bg-[#0A0A0A] p-6 rounded-2xl border border-[#262626]">
+            <div className="flex justify-between items-start gap-4">
               <div>
                 <p className="text-sm font-medium text-neutral-400">{stat.title}</p>
                 <h3 className="text-3xl font-bold mt-2 text-white">{stat.value}</h3>
+                <p className="text-xs text-neutral-500 mt-3">{stat.note}</p>
               </div>
               <div className={`p-3 rounded-xl ${stat.bg}`}>
                 <stat.icon className={`w-6 h-6 ${stat.color}`} />
@@ -157,43 +514,63 @@ export default function Dashboard() {
         ))}
       </div>
 
-      {professionals.length > 0 && (
-        <div className="bg-[#0A0A0A] p-6 rounded-2xl border border-[#262626]">
-          <h3 className="text-sm font-semibold text-white mb-4">Legenda de Barbeiros</h3>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3">
-            {getProfessionalColorLegend(professionals).map((item, idx) => {
-              const color = item.color;
-              return (
-                <div key={item.id || idx} className="flex items-center gap-2 min-w-0">
-                  <div className={`w-3 h-3 rounded-full flex-shrink-0 ${color.bg.replace(/\/\d+/, '')} border ${color.border}`} />
-                  <span className="text-xs text-neutral-300 truncate">{item.professional}</span>
-                </div>
-              );
-            })}
+      <section className="bg-[#0A0A0A] p-5 rounded-2xl border border-[#262626]">
+        <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 mb-6">
+          <div>
+            <h2 className="text-lg font-semibold text-white">Pulso Operacional</h2>
+            <p className="text-sm text-neutral-500 mt-1">A mesma operação das outras abas, reunida aqui com leitura rápida.</p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="flex items-center gap-2">
+              <SegmentButton active={overviewFilter === 'all'} onClick={() => setOverviewFilter('all')} icon={ListFilter}>Tudo</SegmentButton>
+              <SegmentButton active={overviewFilter === 'appointments'} onClick={() => setOverviewFilter('appointments')} icon={Calendar}>Agendamentos</SegmentButton>
+              <SegmentButton active={overviewFilter === 'messages'} onClick={() => setOverviewFilter('messages')} icon={MessageCircleMore}>Mensagens</SegmentButton>
+            </div>
+            <div className="flex items-center gap-2">
+              <SegmentButton active={viewMode === 'list'} onClick={() => setViewMode('list')} icon={ListFilter}>Lista</SegmentButton>
+              <SegmentButton active={viewMode === 'kanban'} onClick={() => setViewMode('kanban')} icon={KanbanSquare}>Kanban</SegmentButton>
+            </div>
           </div>
         </div>
-      )}
+
+        {renderOverviewContent()}
+      </section>
+
+      <ProfessionalLegend professionals={professionals} />
 
       <div className="bg-[#0A0A0A] p-6 rounded-2xl border border-[#262626]">
-        <h2 className="text-lg font-semibold mb-6 text-white">Tráfego de Mensagens nos Últimos Dias</h2>
+        <div className="flex items-end justify-between gap-4 mb-6">
+          <div>
+            <h2 className="text-lg font-semibold text-white">Tráfego de Mensagens nos Últimos Dias</h2>
+            <p className="text-sm text-neutral-500 mt-1">Ritmo do atendimento e pressão sobre IA e fallback.</p>
+          </div>
+          <div className="flex items-center gap-4 text-xs text-neutral-500">
+            <span className="flex items-center gap-2"><Percent className="w-4 h-4" /> IA {iaRate}%</span>
+            <span className="flex items-center gap-2"><TrendingUp className="w-4 h-4" /> Fluxos {flowSuccess}</span>
+          </div>
+        </div>
+
         <div className="h-72 w-full">
           {metrics.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={metrics}>
-                <XAxis dataKey="date" stroke="#9ca3af" fontSize={12} tickFormatter={(val) => new Date(val).toLocaleDateString('pt-BR', {day:'2-digit', month:'short'})} />
+                <XAxis dataKey="date" stroke="#9ca3af" fontSize={12} tickFormatter={formatDay} />
                 <YAxis stroke="#9ca3af" fontSize={12} />
-                <Tooltip 
-                  cursor={{fill: 'rgba(255,255,255,0.05)'}}
+                <Tooltip
+                  cursor={{ fill: 'rgba(255,255,255,0.05)' }}
                   contentStyle={{ backgroundColor: '#1a1d24', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px' }}
                 />
                 <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '16px' }} />
                 <Bar dataKey="total_mensagens" name="Mensagens" fill="#10b981" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="ia_requests" name="Respostas IA" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="ia_requests" name="Respostas IA" fill="#3b82f6" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="fallbacks_acionados" name="Fallbacks" fill="#f97316" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           ) : (
-            <div className="h-full flex items-center justify-center text-textMuted">Nenhum dado registrado para exibir gráfico.</div>
+            <div className="h-full flex items-center justify-center text-neutral-500">
+              Nenhum dado registrado para exibir gráfico.
+            </div>
           )}
         </div>
       </div>
