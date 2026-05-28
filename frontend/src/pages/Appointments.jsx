@@ -1,6 +1,7 @@
 import { useEffect, useState, Fragment } from 'react';
 import { Calendar, Clock, User, Phone, CheckCircle2, XCircle, AlertCircle, RefreshCw, Search, Filter, MessageCircle, ExternalLink, ChevronDown, ChevronUp, MoreVertical, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { API_URL, fetchWithAuth } from '../api';
+import { getProfessionalColor } from '../utils/colorHelper';
 
 export default function Appointments() {
   const [appointments, setAppointments] = useState([]);
@@ -246,12 +247,17 @@ export default function Appointments() {
                        {app.items?.length > 0 && <span className="ml-2 text-[10px] bg-emerald-500/20 text-emerald-400 px-1.5 py-0.5 rounded-md">+{app.items.length} itens</span>}
                     </td>
                     <td className="px-6 py-4">
-                      <div className="flex items-center gap-2">
-                        <div className="w-6 h-6 rounded-full bg-emerald-500/20 flex items-center justify-center text-[10px] text-emerald-400 font-bold">
-                          {app.professional_name?.charAt(0) || '?'}
-                        </div>
-                        <span className="text-white">{app.professional_name}</span>
-                      </div>
+                      {(() => {
+                        const profColor = getProfessionalColor(app.professional_id || app.professional_name);
+                        return (
+                          <div className="flex items-center gap-2">
+                            <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold ${profColor.bg} ${profColor.text} border ${profColor.border}`}>
+                              {app.professional_name?.charAt(0) || '?'}
+                            </div>
+                            <span className={`px-2.5 py-1 rounded-md text-[10px] font-semibold ${profColor.bg} ${profColor.text} border ${profColor.border}`}>{app.professional_name}</span>
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="px-6 py-4">
                        <span className="text-white font-mono font-bold">R$ {parseFloat(app.total_price || 0).toFixed(2)}</span>

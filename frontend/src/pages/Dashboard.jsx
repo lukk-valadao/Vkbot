@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { MessageSquare, CheckCircle, AlertTriangle, TrendingUp, Brain, Percent, Power, PowerOff, RefreshCw, Activity, Calendar } from 'lucide-react';
 import { API_URL, fetchWithAuth } from '../api';
+import { getProfessionalColor, getProfessionalColorLegend } from '../utils/colorHelper';
 
 export default function Dashboard() {
   const [metrics, setMetrics] = useState([]);
   const [botStatus, setBotStatus] = useState({ running: false, status: 'loading' });
   const [loadingAction, setLoadingAction] = useState(null);
   const [totalAppointments, setTotalAppointments] = useState(0);
+  const [professionals, setProfessionals] = useState([]);
   
   const fetchMetrics = () => {
     fetchWithAuth(`${API_URL}/api/metrics`)
@@ -30,10 +32,18 @@ export default function Dashboard() {
       .catch(e => console.error(e));
   };
 
+  const fetchProfessionals = () => {
+    fetchWithAuth(`${API_URL}/api/professionals`)
+      .then(r => r.json())
+      .then(d => setProfessionals(Array.isArray(d) ? d : []))
+      .catch(e => console.error(e));
+  };
+
   useEffect(() => {
     fetchMetrics();
     fetchBotStatus();
     fetchAppointmentsCount();
+    fetchProfessionals();
     
     // Polling do status do bot a cada 10 segundos
     const interval = setInterval(fetchBotStatus, 10000);
@@ -146,6 +156,23 @@ export default function Dashboard() {
           </div>
         ))}
       </div>
+
+      {professionals.length > 0 && (
+        <div className="bg-[#0A0A0A] p-6 rounded-2xl border border-[#262626]">
+          <h3 className="text-sm font-semibold text-white mb-4">Legenda de Barbeiros</h3>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3">
+            {getProfessionalColorLegend(professionals).map((item, idx) => {
+              const color = item.color;
+              return (
+                <div key={item.id || idx} className="flex items-center gap-2 min-w-0">
+                  <div className={`w-3 h-3 rounded-full flex-shrink-0 ${color.bg.replace(/\/\d+/, '')} border ${color.border}`} />
+                  <span className="text-xs text-neutral-300 truncate">{item.professional}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="bg-[#0A0A0A] p-6 rounded-2xl border border-[#262626]">
         <h2 className="text-lg font-semibold mb-6 text-white">Tráfego de Mensagens nos Últimos Dias</h2>
