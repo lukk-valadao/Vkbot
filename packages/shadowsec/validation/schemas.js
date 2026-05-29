@@ -54,10 +54,23 @@ const appointmentStatusSchema = z.object({
   status: z.enum(['scheduled', 'confirmed', 'cancelled', 'completed', 'no_show']),
 });
 
-const appointmentItemSchema = z.object({
+const appointmentFinancialItemSchema = z.object({
+  item_type: z.enum(['service', 'product']),
+  item_id: idStringSchema.optional(),
+  description: optionalSafeString(1000),
+  quantity: z.coerce.number().positive(),
+  unit_price: z.coerce.number().min(0),
+  commission_percent: z.coerce.number().min(0).max(100).optional(),
+  professional_id: optionalSafeString(100).optional(),
+  appointment_id: optionalSafeString(100).optional(),
+});
+
+const legacyAppointmentItemSchema = z.object({
   name: safeString(120),
   price: z.coerce.number().min(0).max(100000),
 });
+
+const appointmentItemSchema = z.union([legacyAppointmentItemSchema, appointmentFinancialItemSchema]);
 
 const userBaseSchema = z.object({
   name: safeString(120),
@@ -223,6 +236,7 @@ module.exports = {
   internalNotifySchema,
   appointmentStatusSchema,
   appointmentItemSchema,
+  appointmentFinancialItemSchema,
   userCreateSchema,
   userUpdateSchema,
   passwordUpdateSchema,

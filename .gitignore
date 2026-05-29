@@ -1,5 +1,6 @@
 # ====== SECURITY: Secrets & Auth ======
 .env
+.env.*
 .env.local
 .env.*.local
 .env.*.example
@@ -23,6 +24,7 @@ OPENROUTER_API_KEY
 # ====== BUILD & DEPENDENCIES ======
 **/node_modules/
 **/dist/
+dist/
 **/build/
 .next/
 .nuxt/
@@ -36,10 +38,15 @@ package-lock.json
 !.sec/reports/**
 **/logs/
 logs/
+uploads/
+tmp/
+backups/
 *.log
 npm-debug.log*
 yarn-debug.log*
 security-report.json
+*.sql
+*.dump
 *.sqlite
 *.sqlite3
 

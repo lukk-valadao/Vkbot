@@ -5,6 +5,7 @@ const {
   dbRowBodySchema,
   exportRecipientSchema,
   appointmentStatusSchema,
+  appointmentItemSchema,
 } = require('../schemas/validations');
 
 test('authLoginSchema accepts valid credentials payload', () => {
@@ -28,4 +29,50 @@ test('exportRecipientSchema validates email format', () => {
 test('appointmentStatusSchema allows only known statuses', () => {
   assert.equal(appointmentStatusSchema.parse({ status: 'completed' }).status, 'completed');
   assert.throws(() => appointmentStatusSchema.parse({ status: 'hacked' }));
+});
+
+test('appointmentItemSchema keeps legacy items compatible', () => {
+  const result = appointmentItemSchema.parse({ name: 'Pomada', price: 25 });
+  assert.equal(result.name, 'Pomada');
+  assert.equal(result.price, 25);
+});
+
+test('appointmentItemSchema validates quantity greater than zero', () => {
+  assert.throws(() => appointmentItemSchema.parse({
+    item_type: 'product',
+    item_id: 'prd_001',
+    description: 'Pomada',
+    quantity: 0,
+    unit_price: 10,
+  }));
+});
+
+test('appointmentItemSchema validates non-negative unit_price', () => {
+  assert.throws(() => appointmentItemSchema.parse({
+    item_type: 'service',
+    item_id: 'svc_001',
+    description: 'Corte',
+    quantity: 1,
+    unit_price: -1,
+  }));
+});
+
+test('appointmentItemSchema validates commission_percent boundaries', () => {
+  assert.throws(() => appointmentItemSchema.parse({
+    item_type: 'product',
+    item_id: 'prd_002',
+    description: 'Gel',
+    quantity: 1,
+    unit_price: 10,
+    commission_percent: -0.01,
+  }));
+
+  assert.throws(() => appointmentItemSchema.parse({
+    item_type: 'product',
+    item_id: 'prd_003',
+    description: 'Gel',
+    quantity: 1,
+    unit_price: 10,
+    commission_percent: 100.01,
+  }));
 });

@@ -152,6 +152,26 @@ export default function Appointments() {
     return `${day}/${month}/${year}`;
   };
 
+  const currencyFormatter = new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
+  const formatCurrency = (value) => currencyFormatter.format(Number(value || 0));
+  const formatCommissionPercent = (value) => `${Number(value || 0).toFixed(2)}%`;
+  const formatItemTypeLabel = (type) => type === 'service' ? 'Serviço' : 'Produto';
+  const getDetailedFinancialItems = (app) => {
+    const detailedItems = app?.appointment_financial_items ?? app?.financial_items;
+    return Array.isArray(detailedItems) ? detailedItems : [];
+  };
+  const getFinancialSummary = (app) => app?.appointment_financial_summary ?? app?.financial_summary ?? null;
+  const getLegacyItems = (app) => Array.isArray(app?.items) ? app.items : [];
+  const getAppointmentTotal = (app, financialSummary, hasDetailedFinancialItems) => {
+    if (hasDetailedFinancialItems && financialSummary) {
+      return financialSummary.total_gross_amount ?? financialSummary.total_price ?? app.total_price ?? app.price ?? 0;
+    }
+    return app.total_price ?? app.price ?? 0;
+  };
+
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
       <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-[#262626] pb-6">
@@ -220,7 +240,14 @@ export default function Appointments() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#262626]/50">
-              {appointments.length > 0 ? appointments.map((app) => (
+              {appointments.length > 0 ? appointments.map((app) => {
+                const financialItems = getDetailedFinancialItems(app);
+                const hasFinancialItems = financialItems.length > 0;
+                const financialSummary = getFinancialSummary(app);
+                const legacyItems = getLegacyItems(app);
+                const totalToDisplay = getAppointmentTotal(app, financialSummary, hasFinancialItems);
+
+                return (
                 <Fragment key={app.id}>
                   <tr
                     onClick={() => setExpandedId(expandedId === app.id ? null : app.id)}
@@ -244,7 +271,7 @@ export default function Appointments() {
                     </td>
                     <td className="px-6 py-4">
                        <span className="text-white font-medium">{app.service_name}</span>
-                       {app.items?.length > 0 && <span className="ml-2 text-[10px] bg-emerald-500/20 text-emerald-400 px-1.5 py-0.5 rounded-md">+{app.items.length} itens</span>}
+                       {(hasFinancialItems || legacyItems.length > 0) && <span className="ml-2 text-[10px] bg-emerald-500/20 text-emerald-400 px-1.5 py-0.5 rounded-md">+{hasFinancialItems ? financialItems.length : legacyItems.length} itens</span>}
                     </td>
                     <td className="px-6 py-4">
                       {(() => {
@@ -260,7 +287,7 @@ export default function Appointments() {
                       })()}
                     </td>
                     <td className="px-6 py-4">
-                       <span className="text-white font-mono font-bold">R$ {parseFloat(app.total_price || 0).toFixed(2)}</span>
+                       <span className="text-white font-mono font-bold">{formatCurrency(totalToDisplay)}</span>
                     </td>
                     <td className="px-6 py-4">
                       <span className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${statusColors[app.status]}`}>
@@ -324,7 +351,7 @@ export default function Appointments() {
 
                              <div className="space-y-4">
                                 <div className="flex items-center justify-between">
-                                   <h4 className="text-xs font-bold text-emerald-400 uppercase tracking-widest">Ticket / Adicionais</h4>
+                                 <h4 className="text-xs font-bold text-emerald-400 uppercase tracking-widest">Ticket / Adicionais</h4>
                                     <div className="flex gap-2">
                                        <button
                                          onClick={(e) => { e.stopPropagation(); setSelectedApp(app); setIsDiscountModalOpen(true); }}
@@ -340,27 +367,79 @@ export default function Appointments() {
                                        </button>
                                     </div>
                                 </div>
-                                <div className="space-y-2 max-h-[150px] overflow-y-auto">
-                                   <div className="flex justify-between items-center bg-white/5 p-2 rounded-lg border border-white/5">
-                                      <span className="text-xs text-neutral-400">{app.service_name} (Serviço)</span>
-                                      <span className="text-xs text-white font-mono">R$ {parseFloat(app.price || 0).toFixed(2)}</span>
-                                   </div>
-                                   {app.items?.map((item, idx) => (
-                                     <div key={idx} className="flex justify-between items-center bg-white/5 p-2 rounded-lg border border-white/5 animate-in slide-in-from-right-1">
-                                        <div className="flex items-center gap-2">
-                                           <ShoppingBag className="w-3 h-3 text-emerald-400" />
-                                           <span className="text-xs text-white">{item.name}</span>
+                                <div className="space-y-2 max-h-[220px] overflow-y-auto">
+                                  {hasFinancialItems ? (
+                                    financialItems.map((item, idx) => (
+                                      <div key={item.id ?? idx} className="space-y-3 bg-white/5 p-3 rounded-2xl border border-white/5 animate-in slide-in-from-right-1">
+                                        <div className="flex justify-between gap-4">
+                                          <div className="min-w-0">
+                                            <p className="text-[10px] text-neutral-400 uppercase tracking-widest">{formatItemTypeLabel(item.item_type)}</p>
+                                            <p className="text-sm text-white truncate">{item.description || item.item_id || 'Item'}</p>
+                                          </div>
+                                          <div className="text-right">
+                                            <p className="text-[10px] text-neutral-400 uppercase tracking-widest">Valor Bruto</p>
+                                            <p className="text-sm text-white font-mono">{formatCurrency(item.gross_amount)}</p>
+                                          </div>
                                         </div>
-                                        <span className="text-xs text-white font-mono">R$ {parseFloat(item.price || 0).toFixed(2)}</span>
-                                     </div>
-                                   ))}
-                                   {(!app.items || app.items.length === 0) && (
-                                     <p className="text-[10px] text-neutral-400 italic text-center py-2">Nenhum produto adicional</p>
-                                   )}
+                                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[10px] text-neutral-400">
+                                          <div className="bg-slate-950/40 rounded-xl p-2">
+                                            <p className="uppercase font-bold">Percentual de Comissão</p>
+                                            <p className="text-white font-bold">{formatCommissionPercent(item.commission_percent)}</p>
+                                          </div>
+                                          <div className="bg-slate-950/40 rounded-xl p-2">
+                                            <p className="uppercase font-bold">Valor da Comissão</p>
+                                            <p className="text-white font-bold font-mono">{formatCurrency(item.commission_amount)}</p>
+                                          </div>
+                                          <div className="bg-slate-950/40 rounded-xl p-2">
+                                            <p className="uppercase font-bold">Líquido da Empresa</p>
+                                            <p className="text-white font-bold font-mono">{formatCurrency(item.company_net_amount)}</p>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    ))
+                                  ) : (
+                                    <>
+                                      <div className="flex justify-between items-center bg-white/5 p-2 rounded-lg border border-white/5">
+                                        <span className="text-xs text-neutral-400">{app.service_name} (Serviço)</span>
+                                        <span className="text-xs text-white font-mono">{formatCurrency(app.price || 0)}</span>
+                                      </div>
+                                      {app.items?.map((item, idx) => (
+                                        <div key={idx} className="flex justify-between items-center bg-white/5 p-2 rounded-lg border border-white/5 animate-in slide-in-from-right-1">
+                                          <div className="flex items-center gap-2">
+                                            <ShoppingBag className="w-3 h-3 text-emerald-400" />
+                                            <span className="text-xs text-white">{item.name || item.description || 'Item'}</span>
+                                          </div>
+                                          <span className="text-xs text-white font-mono">{formatCurrency(item.price || 0)}</span>
+                                        </div>
+                                      ))}
+                                      {(!app.items || app.items.length === 0) && (
+                                        <p className="text-[10px] text-neutral-400 italic text-center py-2">Nenhum produto adicional</p>
+                                      )}
+                                    </>
+                                  )}
                                 </div>
-                                <div className="pt-2 border-t border-white/10 flex justify-between items-center">
-                                   <span className="text-xs font-bold text-white uppercase">Total Final</span>
-                                   <span className="text-lg font-bold text-emerald-400 font-mono">R$ {parseFloat(app.total_price || 0).toFixed(2)}</span>
+                                <div className="pt-2 border-t border-white/10 space-y-2">
+                                  {hasFinancialItems ? (
+                                    <>
+                                      <div className="flex justify-between">
+                                        <span className="text-xs font-bold text-white uppercase">Total Final</span>
+                                        <span className="text-lg font-bold text-emerald-400 font-mono">{formatCurrency(totalToDisplay)}</span>
+                                      </div>
+                                      <div className="flex justify-between">
+                                        <span className="text-xs font-bold text-neutral-400 uppercase">Comissão Profissional</span>
+                                        <span className="text-xs text-white font-mono">{formatCurrency(financialSummary?.total_commission_amount)}</span>
+                                      </div>
+                                      <div className="flex justify-between">
+                                        <span className="text-xs font-bold text-neutral-400 uppercase">Líquido da Empresa</span>
+                                        <span className="text-xs text-white font-mono">{formatCurrency(financialSummary?.total_company_net_amount)}</span>
+                                      </div>
+                                    </>
+                                  ) : (
+                                    <div className="flex justify-between items-center">
+                                      <span className="text-xs font-bold text-white uppercase">Total Final</span>
+                                      <span className="text-lg font-bold text-emerald-400 font-mono">{formatCurrency(app.total_price || app.price || 0)}</span>
+                                    </div>
+                                  )}
                                 </div>
                              </div>
                              
@@ -390,7 +469,8 @@ export default function Appointments() {
                     </tr>
                   )}
                 </Fragment>
-              )) : (
+              );
+              }) : (
                 <tr>
                   <td colSpan="7" className="px-6 py-12 text-center text-neutral-400">
                     {loading ? (
@@ -542,4 +622,3 @@ export default function Appointments() {
     </div>
   );
 }
-

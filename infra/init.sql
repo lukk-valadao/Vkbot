@@ -60,6 +60,34 @@ CREATE TABLE public.appointments (
     CONSTRAINT appointments_status_check CHECK (((status)::text = ANY ((ARRAY['scheduled'::character varying, 'confirmed'::character varying, 'cancelled'::character varying, 'completed'::character varying, 'no_show'::character varying])::text[])))
 );
 
+CREATE TABLE public.appointment_financial_items (
+    id serial PRIMARY KEY,
+    appointment_id uuid NOT NULL REFERENCES public.appointments(id),
+    professional_id character varying(50) NOT NULL REFERENCES public.professionals(id),
+    item_type character varying(20) NOT NULL,
+    item_id character varying(50),
+    description text NOT NULL,
+    quantity integer NOT NULL DEFAULT 1,
+    unit_price numeric(10,2) NOT NULL DEFAULT 0.00,
+    gross_amount numeric(10,2) NOT NULL DEFAULT 0.00,
+    commission_percent numeric(5,2) NOT NULL DEFAULT 0.00,
+    commission_amount numeric(10,2) NOT NULL DEFAULT 0.00,
+    company_net_amount numeric(10,2) NOT NULL DEFAULT 0.00,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT appointment_financial_items_item_type_check CHECK ((item_type)::text = ANY ((ARRAY['service'::character varying, 'product'::character varying])::text[])),
+    CONSTRAINT appointment_financial_items_quantity_check CHECK ((quantity > 0)),
+    CONSTRAINT appointment_financial_items_unit_price_check CHECK ((unit_price >= 0::numeric)),
+    CONSTRAINT appointment_financial_items_gross_amount_check CHECK ((gross_amount >= 0::numeric)),
+    CONSTRAINT appointment_financial_items_commission_percent_check CHECK ((commission_percent >= 0::numeric) AND (commission_percent <= 100::numeric)),
+    CONSTRAINT appointment_financial_items_commission_amount_check CHECK ((commission_amount >= 0::numeric)),
+    CONSTRAINT appointment_financial_items_company_net_amount_check CHECK ((company_net_amount >= 0::numeric))
+);
+
+CREATE INDEX idx_appointment_financial_items_appointment_id ON public.appointment_financial_items USING btree (appointment_id);
+CREATE INDEX idx_appointment_financial_items_professional_id ON public.appointment_financial_items USING btree (professional_id);
+CREATE INDEX idx_appointment_financial_items_item_type ON public.appointment_financial_items USING btree (item_type);
+
 CREATE TABLE public.audit_logs (
     id integer NOT NULL,
     professional_id character varying(50),
@@ -221,6 +249,7 @@ CREATE TABLE public.products (
     description text,
     purchase_price numeric(10,2) DEFAULT 0.00,
     selling_price numeric(10,2) DEFAULT 0.00,
+    commission_percent numeric(5,2),
     stock_quantity integer DEFAULT 0,
     category character varying(50) DEFAULT 'produto'::character varying,
     active boolean DEFAULT true,
@@ -228,13 +257,19 @@ CREATE TABLE public.products (
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
     metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
-    show_in_bot boolean DEFAULT false
+    show_in_bot boolean DEFAULT false,
+    CONSTRAINT products_commission_percent_check CHECK ((commission_percent IS NULL) OR ((commission_percent >= 0::numeric) AND (commission_percent <= 100::numeric)))
 );
 
 CREATE TABLE public.professionals (
     id character varying(50) NOT NULL,
     name character varying(100) NOT NULL,
     role character varying(50) DEFAULT 'barbeiro'::character varying,
+    phone character varying(30),
+    whatsapp_number character varying(30),
+    notify_new_appointments boolean DEFAULT true,
+    default_service_commission_percent numeric(5,2),
+    default_product_commission_percent numeric(5,2),
     specialties jsonb DEFAULT '[]'::jsonb NOT NULL,
     active boolean DEFAULT true,
     metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
@@ -244,7 +279,9 @@ CREATE TABLE public.professionals (
     password_hash character varying(255),
     access_level character varying(20) DEFAULT 'barbeiro'::character varying,
     is_barber boolean DEFAULT true,
-    company_id uuid
+    company_id uuid,
+    CONSTRAINT professionals_default_service_commission_percent_check CHECK ((default_service_commission_percent IS NULL) OR ((default_service_commission_percent >= 0::numeric) AND (default_service_commission_percent <= 100::numeric))),
+    CONSTRAINT professionals_default_product_commission_percent_check CHECK ((default_product_commission_percent IS NULL) OR ((default_product_commission_percent >= 0::numeric) AND (default_product_commission_percent <= 100::numeric)))
 );
 
 CREATE TABLE public.refresh_tokens (
@@ -294,11 +331,13 @@ CREATE TABLE public.services (
     price numeric(10,2) DEFAULT 0.00,
     duration_min integer DEFAULT 30,
     category character varying(50) DEFAULT 'serviço'::character varying,
+    commission_percent numeric(5,2),
     active boolean DEFAULT true,
     metadata jsonb DEFAULT '{}'::jsonb,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
-    company_id uuid
+    company_id uuid,
+    CONSTRAINT services_commission_percent_check CHECK ((commission_percent IS NULL) OR ((commission_percent >= 0::numeric) AND (commission_percent <= 100::numeric)))
 );
 
 CREATE TABLE public.sessions (
@@ -535,6 +574,8 @@ CREATE TRIGGER trg_products_updated_at BEFORE UPDATE ON public.products FOR EACH
 CREATE TRIGGER trg_professionals_updated_at BEFORE UPDATE ON public.professionals FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 CREATE TRIGGER trg_services_updated_at BEFORE UPDATE ON public.services FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+CREATE TRIGGER trg_appointment_financial_items_updated_at BEFORE UPDATE ON public.appointment_financial_items FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 ALTER TABLE ONLY public.appointments
     ADD CONSTRAINT appointments_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE SET NULL;

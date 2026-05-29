@@ -41,6 +41,14 @@ const {
     idParamSchema,
 } = require('./schemas/validations');
 
+const {
+  appointmentWithFinancialsSelect,
+  fetchAppointmentWithFinancials,
+  addAppointmentItem,
+  completeAppointment,
+  getFinanceStats,
+} = require('./services/appointmentFinanceApiService');
+
 const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? null : 'dev-only-change-me-jwt-secret-32-chars');
 if (!JWT_SECRET) {
     throw new Error('JWT_SECRET is required in production');
@@ -123,6 +131,7 @@ const pool = new Pool({
     port: process.env.DB_PORT || 5432,
 });
 const securityEventStore = observability.createPostgresEventStore(pool);
+
 
 async function ensureLegacyTables() {
     await pool.query(`
@@ -237,7 +246,40 @@ async function ensureLegacyTables() {
         ALTER TABLE professionals
             ADD COLUMN IF NOT EXISTS phone TEXT,
             ADD COLUMN IF NOT EXISTS whatsapp_number TEXT,
-            ADD COLUMN IF NOT EXISTS notify_new_appointments BOOLEAN DEFAULT true;
+            ADD COLUMN IF NOT EXISTS notify_new_appointments BOOLEAN DEFAULT true,
+            ADD COLUMN IF NOT EXISTS default_service_commission_percent NUMERIC(5,2),
+            ADD COLUMN IF NOT EXISTS default_product_commission_percent NUMERIC(5,2);
+    `);
+
+    await pool.query(`
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1
+                FROM pg_constraint
+                WHERE conname = 'professionals_default_service_commission_percent_check'
+            ) THEN
+                ALTER TABLE professionals
+                    ADD CONSTRAINT professionals_default_service_commission_percent_check
+                    CHECK (
+                        default_service_commission_percent IS NULL OR
+                        (default_service_commission_percent >= 0 AND default_service_commission_percent <= 100)
+                    );
+            END IF;
+
+            IF NOT EXISTS (
+                SELECT 1
+                FROM pg_constraint
+                WHERE conname = 'professionals_default_product_commission_percent_check'
+            ) THEN
+                ALTER TABLE professionals
+                    ADD CONSTRAINT professionals_default_product_commission_percent_check
+                    CHECK (
+                        default_product_commission_percent IS NULL OR
+                        (default_product_commission_percent >= 0 AND default_product_commission_percent <= 100)
+                    );
+            END IF;
+        END $$;
     `);
 
     await pool.query(`
@@ -268,6 +310,46 @@ async function ensureLegacyTables() {
             created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+    `);
+
+    await pool.query(`
+        ALTER TABLE services
+            ADD COLUMN IF NOT EXISTS commission_percent NUMERIC(5,2);
+    `);
+
+    await pool.query(`
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1
+                FROM pg_constraint
+                WHERE conname = 'services_commission_percent_check'
+            ) THEN
+                ALTER TABLE services
+                    ADD CONSTRAINT services_commission_percent_check
+                    CHECK (commission_percent IS NULL OR (commission_percent >= 0 AND commission_percent <= 100));
+            END IF;
+        END $$;
+    `);
+
+    await pool.query(`
+        ALTER TABLE products
+            ADD COLUMN IF NOT EXISTS commission_percent NUMERIC(5,2);
+    `);
+
+    await pool.query(`
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1
+                FROM pg_constraint
+                WHERE conname = 'products_commission_percent_check'
+            ) THEN
+                ALTER TABLE products
+                    ADD CONSTRAINT products_commission_percent_check
+                    CHECK (commission_percent IS NULL OR (commission_percent >= 0 AND commission_percent <= 100));
+            END IF;
+        END $$;
     `);
 
     // Gestão Agenda: Appointments (Garante colunas financeiras)
@@ -314,6 +396,36 @@ async function ensureLegacyTables() {
             END $$;
         `);
     }
+
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS appointment_financial_items (
+            id                  SERIAL PRIMARY KEY,
+            appointment_id      UUID NOT NULL REFERENCES appointments(id),
+            professional_id     VARCHAR(50) NOT NULL REFERENCES professionals(id),
+            item_type           VARCHAR(20) NOT NULL,
+            item_id             VARCHAR(50),
+            description         TEXT NOT NULL,
+            quantity            INT NOT NULL DEFAULT 1,
+            unit_price          NUMERIC(10,2) NOT NULL DEFAULT 0.0,
+            gross_amount        NUMERIC(10,2) NOT NULL DEFAULT 0.0,
+            commission_percent  NUMERIC(5,2) NOT NULL DEFAULT 0.0,
+            commission_amount   NUMERIC(10,2) NOT NULL DEFAULT 0.0,
+            company_net_amount  NUMERIC(10,2) NOT NULL DEFAULT 0.0,
+            created_at          TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at          TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            CONSTRAINT appointment_financial_items_item_type_check CHECK (item_type IN ('service', 'product')),
+            CONSTRAINT appointment_financial_items_quantity_check CHECK (quantity > 0),
+            CONSTRAINT appointment_financial_items_unit_price_check CHECK (unit_price >= 0),
+            CONSTRAINT appointment_financial_items_gross_amount_check CHECK (gross_amount >= 0),
+            CONSTRAINT appointment_financial_items_commission_percent_check CHECK (commission_percent >= 0 AND commission_percent <= 100),
+            CONSTRAINT appointment_financial_items_commission_amount_check CHECK (commission_amount >= 0),
+            CONSTRAINT appointment_financial_items_company_net_amount_check CHECK (company_net_amount >= 0)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_appointment_financial_items_appointment_id ON appointment_financial_items (appointment_id);
+        CREATE INDEX IF NOT EXISTS idx_appointment_financial_items_professional_id ON appointment_financial_items (professional_id);
+        CREATE INDEX IF NOT EXISTS idx_appointment_financial_items_item_type ON appointment_financial_items (item_type);
+    `);
 
     // Garante colunas na tabela products
     const productColumns = [
@@ -373,7 +485,7 @@ async function ensureLegacyTables() {
         $$ LANGUAGE plpgsql;
     `);
 
-    const tables = ['professionals', 'services', 'appointments', 'products'];
+    const tables = ['professionals', 'services', 'appointments', 'products', 'appointment_financial_items'];
     for (const table of tables) {
         await pool.query(`
             DO $$
@@ -741,11 +853,7 @@ app.get('/api/appointments', async (req, res) => {
         const total = parseInt(countResult.rows[0].count);
 
         const mainQuery = `
-            SELECT 
-                a.*,
-                p.name as professional_name
-            FROM appointments a
-            LEFT JOIN professionals p ON a.professional_id = p.id
+            ${appointmentWithFinancialsSelect}
             ${query}
             ORDER BY a.appointment_date DESC, a.appointment_time DESC
             LIMIT $${params.length + 1} OFFSET $${params.length + 2}
@@ -768,6 +876,20 @@ app.get('/api/appointments', async (req, res) => {
     }
 });
 
+app.get('/api/appointments/:id', async (req, res) => {
+    try {
+        const appointment = await fetchAppointmentWithFinancials(pool, req.params.id);
+        if (!appointment) {
+            return res.status(404).json({ error: 'Appointment not found' });
+        }
+
+        return res.json(appointment);
+    } catch (err) {
+        console.error('[DATABASE ERROR]', err.message);
+        return res.status(500).json({ error: 'Failed to fetch appointment' });
+    }
+});
+
 app.patch('/api/appointments/:id/status', validateBody(appointmentStatusSchema), async (req, res) => {
     const { id } = req.params;
     const { status } = req.body;
@@ -777,110 +899,71 @@ app.patch('/api/appointments/:id/status', validateBody(appointmentStatusSchema),
         return res.status(400).json({ error: 'Invalid status' });
     }
 
-    try {
-        // Ao concluir, garante que total_price reflita pelo menos o preço base do serviço
-        let updateQuery = 'UPDATE appointments SET status = $1, updated_at = CURRENT_TIMESTAMP';
-        if (status === 'completed') {
-            updateQuery += ', total_price = CASE WHEN (total_price IS NULL OR total_price = 0) THEN COALESCE(price, 0) ELSE total_price END';
+    if (status !== 'completed') {
+        try {
+            const result = await pool.query(
+                'UPDATE appointments SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING *',
+                [status, id]
+            );
+
+            if (result.rowCount === 0) {
+                return res.status(404).json({ error: 'Appointment not found' });
+            }
+
+            const appointment = await fetchAppointmentWithFinancials(pool, id);
+            return res.json(appointment);
+        } catch (err) {
+            console.error('[DATABASE ERROR]', err.message);
+            return res.status(500).json({ error: 'Failed to update appointment status' });
         }
-        updateQuery += ' WHERE id = $2 RETURNING *';
+    }
 
-        const result = await pool.query(updateQuery, [status, id]);
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const { appointment, financials } = await completeAppointment(client, id);
+        await client.query('COMMIT');
 
-        if (result.rowCount === 0) {
+        console.info('[FINANCE] Appointment completed', id, 'gross_total=', financials.total_gross_amount);
+        return res.json(appointment);
+    } catch (err) {
+        await client.query('ROLLBACK');
+        if (err.code === 'APPOINTMENT_NOT_FOUND') {
             return res.status(404).json({ error: 'Appointment not found' });
         }
-
-        res.json(result.rows[0]);
-    } catch (err) {
         console.error('[DATABASE ERROR]', err.message);
-        res.status(500).json({ error: 'Failed to update appointment status' });
+        return res.status(500).json({ error: 'Failed to complete appointment' });
+    } finally {
+        client.release();
     }
 });
 
 app.post('/api/appointments/:id/items', validateBody(appointmentItemSchema), async (req, res) => {
     const { id } = req.params;
-    const { name, price } = req.body;
-
-    if (!name || price === undefined) {
-        return res.status(400).json({ error: 'Name and price are required' });
-    }
+    const client = await pool.connect();
 
     try {
-        // 1. Busca o agendamento atual
-        const appRes = await pool.query('SELECT items, price FROM appointments WHERE id = $1', [id]);
-        if (appRes.rowCount === 0) return res.status(404).json({ error: 'Appointment not found' });
-
-        const currentItems = Array.isArray(appRes.rows[0].items) ? appRes.rows[0].items : [];
-        const basePrice = parseFloat(appRes.rows[0].price || 0);
-
-        // 2. Adiciona o novo item
-        const newItem = { name, price: parseFloat(price), added_at: new Date().toISOString() };
-        const updatedItems = [...currentItems, newItem];
-
-        // 3. Calcula o novo total
-        const extrasTotal = updatedItems.reduce((acc, item) => acc + (parseFloat(item.price) || 0), 0);
-        const newTotalPrice = Math.max(0, basePrice + extrasTotal);
-
-        // 4. Salva de volta
-        const updateRes = await pool.query(
-            'UPDATE appointments SET items = $1, total_price = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3 RETURNING *',
-            [JSON.stringify(updatedItems), newTotalPrice, id]
-        );
-
-        res.json(updateRes.rows[0]);
+        await client.query('BEGIN');
+        const updatedAppointment = await addAppointmentItem(client, id, req.body);
+        await client.query('COMMIT');
+        console.info('[FINANCE] Added financial item for appointment', id);
+        return res.json(updatedAppointment);
     } catch (err) {
+        await client.query('ROLLBACK');
+        if (err.code === 'APPOINTMENT_NOT_FOUND') {
+            return res.status(404).json({ error: 'Appointment not found' });
+        }
         console.error('[DATABASE ERROR]', err.message);
-        res.status(500).json({ error: 'Failed to add item to ticket' });
+        return res.status(500).json({ error: 'Failed to add item to ticket' });
+    } finally {
+        client.release();
     }
 });
 
 app.get('/api/finance/stats', async (req, res) => {
     try {
-        const { startDate, endDate, professional_id } = req.query;
-        let query = "WHERE status IN ('confirmed', 'completed')";
-        const params = [];
-
-        if (startDate && endDate) {
-            params.push(startDate);
-            query += ` AND appointment_date >= $${params.length}`;
-            params.push(endDate);
-            query += ` AND appointment_date <= $${params.length}`;
-        }
-
-        if (professional_id) {
-            params.push(professional_id);
-            query += ` AND professional_id = $${params.length}`;
-        }
-
-        const statsQuery = `
-            SELECT 
-                COUNT(*) as total_atendimentos,
-                COALESCE(SUM(COALESCE(NULLIF(total_price, 0), price, 0)), 0) as faturamento_total,
-                COALESCE(AVG(COALESCE(NULLIF(total_price, 0), price, 0)), 0) as ticket_medio,
-                professional_id,
-                MAX(professional_name) as professional_name
-            FROM appointments
-            ${query}
-            GROUP BY professional_id
-        `;
-
-        const result = await pool.query(statsQuery, params);
-        
-        // Também pegamos o total geral para o período
-        const totalQuery = `
-            SELECT 
-                COUNT(*) as total_atendimentos,
-                COALESCE(SUM(COALESCE(NULLIF(total_price, 0), price, 0)), 0) as faturamento_total
-            FROM appointments
-            ${query}
-        `;
-        const totalResult = await pool.query(totalQuery, params);
-
-        res.json({
-            by_professional: result.rows,
-            summary: totalResult.rows[0]
-        });
+        const stats = await getFinanceStats(pool, req.query);
+        res.json(stats);
     } catch (err) {
         console.error('[DATABASE ERROR]', err.message);
         res.status(500).json({ error: 'Failed to fetch financial stats' });
