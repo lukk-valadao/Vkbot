@@ -58,7 +58,8 @@ if (!process.env.JWT_SECRET) {
 }
 
 const app = express();
-app.set('trust proxy', true); // Essencial para Nginx Proxy
+app.set('trust proxy', 1); // Essencial para Nginx Proxy no compose
+app.set('etag', false);
 const port = process.env.PORT || 3001;
 const frontendPort = process.env.HOST_PORT_FRONTEND || '8000';
 
@@ -131,6 +132,22 @@ const pool = new Pool({
     port: process.env.DB_PORT || 5432,
 });
 const securityEventStore = observability.createPostgresEventStore(pool);
+
+function setNoStoreHeaders(res) {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.setHeader('Surrogate-Control', 'no-store');
+    res.removeHeader('ETag');
+    res.removeHeader('Last-Modified');
+}
+
+function noStoreMiddleware(req, res, next) {
+    setNoStoreHeaders(res);
+    next();
+}
+
+app.use(['/api/security', '/api/shadowsec', '/api/events/stream'], noStoreMiddleware);
 
 
 async function ensureLegacyTables() {
@@ -574,6 +591,41 @@ function normalizeProfessionalContactInput(input = {}) {
     };
 }
 
+const NotificationService = require('./services/NotificationService');
+
+async function recordSecurityEvent(req, eventInput) {
+    try {
+        const event = observability.serializeEvent({
+            source: 'API',
+            ...eventInput,
+            metadata: {
+                method: req.method,
+                path: req.originalUrl || req.path,
+                ip: req.ip,
+                userAgent: req.get('user-agent'),
+                ...eventInput.metadata,
+            },
+        });
+
+        await securityEventStore.append(event);
+        NotificationService.broadcast({
+            type: 'SHADOWSEC_EVENT',
+            data: event,
+            timestamp: new Date(),
+        });
+        return event;
+    } catch (err) {
+        console.error('[SHADOWSEC] Failed to record security event:', err.message);
+        return null;
+    }
+}
+
+function trackSecurityEvent(req, eventInput) {
+    recordSecurityEvent(req, eventInput).catch((err) => {
+        console.error('[SHADOWSEC] Failed to track security event:', err.message);
+    });
+}
+
 // === MIDDLEWARE DE SEGURANÇA ===
 const authMiddleware = (req, res, next) => {
     if (req.path === '/health') return next();
@@ -596,16 +648,32 @@ const authMiddleware = (req, res, next) => {
             req.user = decoded; 
             return next();
         } catch (err) {
+            const isExpired = err.name === 'TokenExpiredError';
+            trackSecurityEvent(req, {
+                type: isExpired ? 'JWT_EXPIRED' : 'JWT_FAILED',
+                severity: isExpired ? 'medium' : 'high',
+                metadata: {
+                    code: isExpired ? 'TOKEN_EXPIRED' : 'TOKEN_INVALID',
+                    reason: err.name,
+                    expiredAt: err.expiredAt,
+                },
+            });
             return res.status(403).json({ error: 'Sessão inválida ou expirada. Faça login novamente.' });
         }
     }
 
     // Fallback: Acesso Negado
     console.warn(`[SECURITY] Acesso negado de IP: ${req.ip} para ${req.path}`);
+    trackSecurityEvent(req, {
+        type: 'ACCESS_DENIED',
+        severity: 'medium',
+        metadata: {
+            code: 'NO_TOKEN_OR_API_KEY',
+            reason: 'Missing API key or bearer token',
+        },
+    });
     return res.status(401).json({ error: 'Acesso não autorizado. Chave de API ou Token ausentes.' });
 };
-
-const NotificationService = require('./services/NotificationService');
 
 // === ROTAS PÚBLICAS (SEM AUTH) ===
 app.post('/api/auth/login', validateBody(authLoginSchema), async (req, res) => {
@@ -619,6 +687,15 @@ app.post('/api/auth/login', validateBody(authLoginSchema), async (req, res) => {
         );
 
         if (result.rowCount === 0) {
+            await recordSecurityEvent(req, {
+                type: 'LOGIN_FAILED',
+                severity: 'high',
+                metadata: {
+                    code: 'INVALID_CREDENTIALS',
+                    login,
+                    reason: 'User not found or not allowed',
+                },
+            });
             return res.status(401).json({ error: 'Usuário não encontrado ou sem permissão de acesso.' });
         }
 
@@ -626,6 +703,16 @@ app.post('/api/auth/login', validateBody(authLoginSchema), async (req, res) => {
         const isMatch = await bcrypt.compare(password, user.password_hash);
         
         if (!isMatch) {
+            await recordSecurityEvent(req, {
+                type: 'LOGIN_FAILED',
+                severity: 'high',
+                metadata: {
+                    code: 'INVALID_CREDENTIALS',
+                    login,
+                    userId: user.id,
+                    reason: 'Invalid password',
+                },
+            });
             return res.status(401).json({ error: 'Senha incorreta.' });
         }
 
@@ -679,7 +766,7 @@ app.post('/api/internal/notify', validateBody(internalNotifySchema), async (req,
 });
 
 // === SHADOWSEC SECURITY OBSERVABILITY ===
-app.get('/api/security/events', async (req, res) => {
+async function getSecurityEvents(req, res) {
     try {
         const events = await securityEventStore.list({ limit: req.query.limit });
         res.json(events);
@@ -687,9 +774,9 @@ app.get('/api/security/events', async (req, res) => {
         console.error('[SHADOWSEC] Failed to fetch events:', err.message);
         res.status(500).json({ error: 'Failed to fetch security events' });
     }
-});
+}
 
-app.get('/api/security/summary', async (req, res) => {
+async function getSecuritySummary(req, res) {
     try {
         const summary = await securityEventStore.summary();
         res.json(summary);
@@ -697,9 +784,9 @@ app.get('/api/security/summary', async (req, res) => {
         console.error('[SHADOWSEC] Failed to fetch summary:', err.message);
         res.status(500).json({ error: 'Failed to fetch security summary' });
     }
-});
+}
 
-app.get('/api/security/incidents', async (req, res) => {
+async function getSecurityIncidents(req, res) {
     try {
         const result = await pool.query(
             `SELECT id, title, severity, status, created_at, updated_at
@@ -712,9 +799,9 @@ app.get('/api/security/incidents', async (req, res) => {
         console.error('[SHADOWSEC] Failed to fetch incidents:', err.message);
         res.status(500).json({ error: 'Failed to fetch security incidents' });
     }
-});
+}
 
-app.get('/api/security/modules', (req, res) => {
+function getSecurityModules(req, res) {
     res.json([
         { name: 'PromptGuard', status: 'online' },
         { name: 'JWT Layer', status: 'online' },
@@ -723,9 +810,9 @@ app.get('/api/security/modules', (req, res) => {
         { name: 'Encryption', status: process.env.SESSION_ENCRYPTION_KEY ? 'online' : 'degraded' },
         { name: 'Event Store', status: 'online' },
     ]);
-});
+}
 
-app.get('/api/security/health', async (req, res) => {
+async function getSecurityHealth(req, res) {
     try {
         await pool.query('SELECT 1 FROM security_events LIMIT 1');
         res.json({
@@ -741,7 +828,13 @@ app.get('/api/security/health', async (req, res) => {
             timestamp: new Date().toISOString(),
         });
     }
-});
+}
+
+app.get(['/api/security/events', '/api/shadowsec/events'], getSecurityEvents);
+app.get(['/api/security/summary', '/api/shadowsec/summary'], getSecuritySummary);
+app.get(['/api/security/incidents', '/api/shadowsec/incidents'], getSecurityIncidents);
+app.get(['/api/security/modules', '/api/shadowsec/modules'], getSecurityModules);
+app.get(['/api/security/health', '/api/shadowsec/health'], getSecurityHealth);
 
 // === ROUTES FOR LEADS (COM FILTROS E PAGINAÇÃO) ===
 app.get('/api/leads', async (req, res) => {
