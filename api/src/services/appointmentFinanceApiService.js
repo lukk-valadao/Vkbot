@@ -164,7 +164,7 @@ const completeAppointment = async (client, appointmentId) => {
   }
 
   await client.query(
-    'UPDATE appointments SET status = $1, total_price = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3',
+    'UPDATE appointments SET status = $1, total_price = $2, finished_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $3',
     ['completed', financials.total_gross_amount, appointmentId]
   );
 

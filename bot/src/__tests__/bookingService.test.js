@@ -1,0 +1,61 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const db = require('../services/DatabaseService');
+const BookingService = require('../services/BookingService');
+
+test('createBooking keeps primary customer name by default', async () => {
+  const service = new BookingService({});
+  const originalCreateAppointment = db.createAppointment;
+  const captured = [];
+  db.createAppointment = async (payload) => {
+    captured.push(payload);
+    return { id: 'appt-1' };
+  };
+
+  try {
+    await service.createBooking({
+      userId: '5511999990000@c.us',
+      estado: { nome: 'Oslo', contexto: { telefone: '11999990000', email: 'oslo@test.com' } },
+      service: { id: 'svc-1', name: 'Corte', duration_min: 30, price: 60 },
+      slot: { professionalId: 'davi', professionalName: 'Davi', date: '2026-06-01', start: '10:00', end: '10:30' }
+    });
+  } finally {
+    db.createAppointment = originalCreateAppointment;
+  }
+
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0].customer_name, 'Oslo');
+  assert.equal(captured[0].notes.booked_by_phone_id, undefined);
+  assert.equal(captured[0].notes.booked_by_name, undefined);
+  assert.equal(captured[0].notes.fluxo, 'agendamento');
+});
+
+test('createBooking supports third-party/dependent booking metadata', async () => {
+  const service = new BookingService({});
+  const originalCreateAppointment = db.createAppointment;
+  const captured = [];
+  db.createAppointment = async (payload) => {
+    captured.push(payload);
+    return { id: 'appt-2' };
+  };
+
+  try {
+    await service.createBooking({
+      userId: '5511999990000@c.us',
+      estado: { nome: 'Oslo', contexto: { telefone: '11999990000' } },
+      service: { id: 'svc-1', name: 'Corte', duration_min: 30, price: 60 },
+      slot: { professionalId: 'davi', professionalName: 'Davi', date: '2026-06-01', start: '10:00', end: '10:30' },
+      bookingFor: { name: 'Miguel', relation_hint: 'filho' }
+    });
+  } finally {
+    db.createAppointment = originalCreateAppointment;
+  }
+
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0].phone_id, '5511999990000@c.us');
+  assert.equal(captured[0].customer_name, 'Miguel');
+  assert.equal(captured[0].notes.booked_by_phone_id, '5511999990000@c.us');
+  assert.equal(captured[0].notes.booked_by_name, 'Oslo');
+  assert.equal(captured[0].notes.relation_hint, 'filho');
+});

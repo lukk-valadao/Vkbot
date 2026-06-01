@@ -277,25 +277,145 @@ function OverviewList({ appointments, leads }) {
   );
 }
 
-function ProfessionalLegend({ professionals }) {
+function ProfessionalLegend({ professionals, queueStatus, todayQueue }) {
   if (!Array.isArray(professionals) || professionals.length === 0) {
     return null;
   }
 
   const legend = getProfessionalColorLegend(professionals);
 
+  const queueStatusMeta = {
+    scheduled: { label: 'Agendado', tone: 'bg-sky-500/10 text-sky-300 border-sky-500/20' },
+    confirmed: { label: 'Confirmado', tone: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' },
+    waiting: { label: 'Aguardando', tone: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20 animate-pulse' },
+    calling: { label: 'Chamando', tone: 'bg-amber-500/10 text-amber-300 border-amber-500/20 animate-bounce' },
+    in_progress: { label: 'Atendimento', tone: 'bg-pink-500/10 text-pink-300 border-pink-500/20' },
+  };
+
   return (
-    <section className="bg-[#0A0A0A] p-5 rounded-2xl border border-[#262626]">
-      <h3 className="text-sm font-semibold text-white mb-4">Legenda de Barbeiros</h3>
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3">
-        {legend.map((item, idx) => (
-          <div key={item.id || idx} className="flex items-center gap-2 min-w-0">
-            <div className={`w-3 h-3 rounded-full flex-shrink-0 ${item.color.bg.replace(/\/\d+/, '')} border ${item.color.border}`} />
-            <span className="text-xs text-neutral-300 truncate">{item.professional}</span>
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+      {/* 1. FILA REAL DE ATENDIMENTO CONTÁBIL DO DIA */}
+      <section className="lg:col-span-2 bg-[#0A0A0A] p-6 rounded-3xl border border-[#262626] flex flex-col justify-between">
+        <div>
+          <div className="flex items-center justify-between mb-6">
+            <div>
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                Fila Real de Atendimento
+              </h3>
+              <p className="text-xs text-neutral-500 mt-0.5 font-normal">Acompanhamento de fluxo de solo em tempo real</p>
+            </div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-md">
+              Hoje
+            </span>
           </div>
-        ))}
-      </div>
-    </section>
+
+          <div className="space-y-3">
+            {Array.isArray(todayQueue) && todayQueue.length > 0 ? (
+              todayQueue.slice(0, 5).map((item, idx) => {
+                const statusMeta = queueStatusMeta[item.status] || { label: item.status, tone: 'bg-neutral-500/10 text-neutral-300 border-neutral-500/20' };
+                const profColor = getProfessionalColor(item.professional_id || item.professional_name);
+                const isWalkIn = item.origin === 'walk_in' || item.source === 'walk_in';
+                
+                return (
+                  <div key={item.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-white/[0.02] border border-[#262626] rounded-2xl hover:bg-white/[0.04] transition-all">
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs font-black font-mono text-neutral-600 bg-black/40 w-6 h-6 rounded-lg flex items-center justify-center">
+                        {idx + 1}
+                      </span>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-semibold text-white">{item.customer_name || 'Cliente'}</p>
+                          <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded ${
+                            isWalkIn ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/20' : 'bg-blue-500/10 text-blue-300 border border-blue-500/20'
+                          }`}>
+                            {isWalkIn ? 'Avulso' : 'Agendado'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-neutral-500 mt-0.5 font-normal">{item.service_name}</p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between sm:justify-end gap-4">
+                      <div className="flex flex-col items-end">
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase ${profColor.bg} ${profColor.text} ${profColor.border}`}>
+                          {item.professional_name || 'Sem barbeiro'}
+                        </span>
+                        <span className="text-[10px] text-neutral-500 mt-1 font-mono">
+                          {isWalkIn ? `Chegada: ${String(item.appointment_time).slice(0, 5)}` : `Horário: ${String(item.appointment_time).slice(0, 5)}`}
+                        </span>
+                      </div>
+
+                      <span className={`px-2.5 py-1 rounded-md border text-[9px] font-black uppercase tracking-wider ${statusMeta.tone}`}>
+                        {statusMeta.label}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })
+            ) : (
+              <div className="border border-dashed border-[#262626] rounded-2xl py-10 text-center text-sm text-neutral-500">
+                Nenhum cliente na fila de hoje até o momento.
+              </div>
+            )}
+          </div>
+        </div>
+
+        {Array.isArray(todayQueue) && todayQueue.length > 5 && (
+          <div className="text-center mt-4">
+            <span className="text-xs text-neutral-500 font-medium">E mais {todayQueue.length - 5} clientes na fila...</span>
+          </div>
+        )}
+      </section>
+
+      {/* 2. LEGENDA & FILA TANTO FAZ */}
+      <section className="bg-[#0A0A0A] p-6 rounded-3xl border border-[#262626] flex flex-col justify-between gap-6">
+        <div>
+          <h3 className="text-sm font-bold text-white mb-4">Equipe e Escala</h3>
+          <div className="flex flex-wrap gap-2.5">
+            {legend.map((item, idx) => (
+              <div key={item.id || idx} className="flex items-center gap-2 bg-white/[0.02] border border-[#262626] px-3 py-2 rounded-xl">
+                <div className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${item.color.bg.replace(/\/\d+/, '')} border ${item.color.border}`} />
+                <span className="text-xs text-neutral-300 truncate font-semibold">{item.professional}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {queueStatus && (
+          <div className="border-t border-[#262626] pt-5">
+            <h4 className="text-xs text-white font-bold mb-3 flex items-center gap-2">
+              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
+              Rodízio "Tanto faz"
+            </h4>
+            <div className="space-y-3">
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-neutral-500 uppercase tracking-wider text-[10px] font-bold">Da vez:</span>
+                <span className="font-bold text-cyan-300 bg-cyan-500/10 px-2.5 py-1 rounded-lg">
+                  {queueStatus.da_vez ? queueStatus.da_vez.name : '—'}
+                </span>
+              </div>
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-neutral-500 uppercase tracking-wider text-[10px] font-bold">Já atendeu:</span>
+                <span className="font-semibold text-white truncate max-w-[150px]">
+                  {Array.isArray(queueStatus.ja_recebeu) && queueStatus.ja_recebeu.length > 0 
+                    ? queueStatus.ja_recebeu.map(p => p.name).join(', ') 
+                    : 'Ninguém'}
+                </span>
+              </div>
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-neutral-500 uppercase tracking-wider text-[10px] font-bold">Aguardando:</span>
+                <span className="font-semibold text-white truncate max-w-[150px]">
+                  {Array.isArray(queueStatus.aguardando) && queueStatus.aguardando.length > 0 
+                    ? queueStatus.aguardando.map(p => p.name).join(', ') 
+                    : '—'}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
   );
 }
 
@@ -306,6 +426,8 @@ export default function Dashboard() {
   const [appointments, setAppointments] = useState([]);
   const [leads, setLeads] = useState([]);
   const [professionals, setProfessionals] = useState([]);
+  const [queueStatus, setQueueStatus] = useState(null);
+  const [todayQueue, setTodayQueue] = useState([]);
   const [overviewFilter, setOverviewFilter] = useState('all');
   const [viewMode, setViewMode] = useState('list');
 
@@ -344,14 +466,36 @@ export default function Dashboard() {
       .catch(e => console.error(e));
   };
 
+  const fetchQueueStatus = () => {
+    fetchWithAuth(`${API_URL}/api/professionals/queue-status`)
+      .then(r => r.json())
+      .then(d => setQueueStatus(d))
+      .catch(e => console.error(e));
+  };
+
+  const fetchTodayQueue = () => {
+    fetchWithAuth(`${API_URL}/api/attendance-queue/today`)
+      .then(r => r.json())
+      .then(d => setTodayQueue(Array.isArray(d) ? d : []))
+      .catch(e => console.error(e));
+  };
+
   useEffect(() => {
     fetchMetrics();
     fetchBotStatus();
     fetchAppointments();
     fetchLeads();
     fetchProfessionals();
+    fetchQueueStatus();
+    fetchTodayQueue();
 
-    const interval = setInterval(fetchBotStatus, 10000);
+    const interval = setInterval(() => {
+      fetchBotStatus();
+      fetchQueueStatus();
+      fetchTodayQueue();
+      fetchAppointments();
+    }, 15000);
+
     return () => clearInterval(interval);
   }, []);
 
@@ -537,7 +681,7 @@ export default function Dashboard() {
         {renderOverviewContent()}
       </section>
 
-      <ProfessionalLegend professionals={professionals} />
+      <ProfessionalLegend professionals={professionals} queueStatus={queueStatus} todayQueue={todayQueue} />
 
       <div className="bg-[#0A0A0A] p-6 rounded-2xl border border-[#262626]">
         <div className="flex items-end justify-between gap-4 mb-6">

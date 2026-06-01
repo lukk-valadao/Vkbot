@@ -319,44 +319,50 @@ class DatabaseService {
     }
 
     async createAppointment(appointment) {
-        const {
-            phone_id,
-            customer_name,
-            customer_phone,
-            customer_email,
-            service_id,
-            service_name,
-            professional_id,
-            professional_name,
-            appointment_date,
-            appointment_time,
-            end_time,
-            duration_min,
-            source = 'whatsapp',
-            notes = {}
-        } = appointment;
+        const axios = require('axios');
+        
+        const fs = require('fs');
+        const isDocker = fs.existsSync('/.dockerenv') || process.env.DB_HOST === 'db';
+        const apiBaseUrl = isDocker ? 'http://api:3001' : 'http://localhost:3001';
+
+        const apiKey = process.env.ADMIN_API_KEY;
+
+        const payload = {
+            phone_id: appointment.phone_id,
+            customer_name: appointment.customer_name,
+            customer_phone: appointment.customer_phone,
+            customer_email: appointment.customer_email,
+            service_id: appointment.service_id,
+            service_name: appointment.service_name,
+            professional_id: appointment.professional_id || null,
+            professional_name: appointment.professional_name || null,
+            appointment_date: appointment.appointment_date,
+            appointment_time: appointment.appointment_time,
+            end_time: appointment.end_time,
+            duration_min: appointment.duration_min,
+            source: appointment.source || 'whatsapp',
+            notes: appointment.notes || {},
+            price: appointment.price || 0,
+            items: appointment.items || [],
+            total_price: appointment.total_price || appointment.price || 0,
+            company_id: appointment.company_id || null
+        };
+
+        // Se não houver profissional selecionado, indica preferência "Tanto faz" para processamento no backend
+        if (!payload.professional_id) {
+            payload.professional_preference = 'any';
+        }
 
         try {
-            const result = await this.pool.query(
-                `INSERT INTO appointments (
-                    phone_id, customer_name, customer_phone, customer_email,
-                    service_id, service_name, professional_id, professional_name,
-                    appointment_date, appointment_time, end_time, duration_min, source, notes,
-                    price, items, total_price
-                )
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-                RETURNING *`,
-                [
-                    phone_id, customer_name, customer_phone, customer_email,
-                    service_id, service_name, professional_id, professional_name,
-                    appointment_date, appointment_time, end_time, duration_min, source, JSON.stringify(notes),
-                    appointment.price || 0, JSON.stringify(appointment.items || []), appointment.total_price || appointment.price || 0
-                ]
-            );
-
-            return result.rows[0];
+            const response = await axios.post(`${apiBaseUrl}/api/appointments`, payload, {
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-api-key': apiKey
+                }
+            });
+            return response.data;
         } catch (error) {
-            console.error('Erro ao criar agendamento no DB:', error.message);
+            console.error('Erro ao criar agendamento via API contábil:', error.response?.data || error.message);
             throw error;
         }
     }
@@ -451,6 +457,56 @@ class DatabaseService {
         } catch (error) {
             console.error('Erro ao obter agendamentos ativos do cliente:', error.message);
             return [];
+        }
+    }
+
+    async getLastCompletedAppointmentByPhone(phoneId) {
+        try {
+            const query = `
+                SELECT
+                    a.id,
+                    a.phone_id,
+                    a.customer_name,
+                    a.service_id,
+                    a.service_name,
+                    a.professional_id,
+                    a.professional_name,
+                    a.appointment_date,
+                    a.appointment_time,
+                    s.name AS last_service_name,
+                    p.name AS last_professional_name,
+                    COALESCE(p.active, false) AS last_professional_active
+                FROM appointments a
+                LEFT JOIN services s ON s.id::text = a.service_id::text
+                LEFT JOIN professionals p ON p.id = a.professional_id
+                WHERE a.phone_id = $1
+                  AND a.status = 'completed'
+                ORDER BY a.appointment_date DESC, a.appointment_time DESC, a.created_at DESC
+                LIMIT 1
+            `;
+            const result = await this.pool.query(query, [phoneId]);
+            if (result.rowCount === 0) return null;
+
+            const row = result.rows[0];
+            return {
+                appointment_id: row.id,
+                phone_id: row.phone_id,
+                customer_name: row.customer_name,
+                last_service: {
+                    id: row.service_id || null,
+                    name: row.last_service_name || row.service_name || null,
+                },
+                last_professional: {
+                    id: row.professional_id || null,
+                    name: row.last_professional_name || row.professional_name || null,
+                    active: Boolean(row.professional_id) && Boolean(row.last_professional_active),
+                },
+                appointment_date: row.appointment_date,
+                appointment_time: row.appointment_time,
+            };
+        } catch (error) {
+            console.error('Erro ao obter último atendimento concluído por telefone:', error.message);
+            return null;
         }
     }
 

@@ -23,10 +23,29 @@ class BookingService {
     };
   }
 
-  async createBooking({ userId, estado, service, slot }) {
+  async createBooking({ userId, estado, service, slot, bookingFor = null }) {
+    const bookingForName = bookingFor?.name ? String(bookingFor.name).trim() : null;
+    const baseCustomerName = estado.nome;
+    const customerName = bookingForName || baseCustomerName;
+
+    const notes = {
+      fluxo: 'agendamento',
+      contexto: {
+        nome: baseCustomerName || null,
+      }
+    };
+
+    if (bookingForName) {
+      notes.booked_by_phone_id = userId;
+      notes.booked_by_name = baseCustomerName || null;
+      if (bookingFor?.relation_hint) {
+        notes.relation_hint = String(bookingFor.relation_hint).trim();
+      }
+    }
+
     return db.createAppointment({
       phone_id: userId,
-      customer_name: estado.nome,
+      customer_name: customerName,
       customer_phone: estado.contexto?.telefone || null,
       customer_email: estado.contexto?.email || null,
       service_id: service.id,
@@ -40,12 +59,7 @@ class BookingService {
       price: service.price || service.valor || 0,
       total_price: service.price || service.valor || 0,
       source: 'whatsapp',
-      notes: {
-        fluxo: 'agendamento',
-        contexto: {
-          nome: estado.nome || null,
-        }
-      }
+      notes
     });
 
   }

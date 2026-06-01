@@ -46,7 +46,14 @@ client.on("qr", async (qr) => {
   
   // Gera imagem Base64 e salva no banco
   try {
-    const qrImageBase64 = await qrcodeImage.toDataURL(qr);
+    const qrImageBase64 = await qrcodeImage.toDataURL(qr, {
+      width: 800,
+      margin: 2,
+      color: {
+        dark: '#000000',
+        light: '#FFFFFF'
+      }
+    });
     await db.updateBotStatus('waiting_qr', qrImageBase64);
   } catch (err) {
     console.error('Erro ao gerar imagem QR:', err);

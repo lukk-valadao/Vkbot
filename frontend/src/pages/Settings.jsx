@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, memo, useMemo } from 'react';
-import { Save, Smartphone, Building2, ListTree, MapPin, RefreshCw, AlertCircle, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, MessageSquare, Brain, Shield, Zap, Sliders, Code, Key, Terminal, Settings2, Activity, Trash2, Download, PlusCircle, Monitor, UserPlus, Sparkles, UserCheck, Briefcase, Scissors, Users, Calendar, Clock, DollarSign, ArrowRight, Upload, Lock, ShieldCheck, ShoppingBag } from 'lucide-react';
+import { Save, Smartphone, Building2, ListTree, MapPin, RefreshCw, AlertCircle, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, MessageSquare, Brain, Shield, Zap, Sliders, Code, Key, Terminal, Settings2, Activity, Trash2, Download, PlusCircle, Monitor, UserPlus, Sparkles, UserCheck, Briefcase, Scissors, Users, Calendar, Clock, DollarSign, ArrowRight, Upload, Lock, ShieldCheck, ShoppingBag, Maximize2 } from 'lucide-react';
 
 import { API_URL, fetchWithAuth, getCurrentUser } from '../api';
 
@@ -297,6 +297,42 @@ const ProfessionalModal = memo(({ show, onClose, onSave, editingItem, onDelete, 
              <p className="text-[10px] text-neutral-500 px-1">Número usado para avisos automáticos de novos agendamentos.</p>
            </div>
            <div className="space-y-2">
+             <label className="text-[10px] font-black text-neutral-400 uppercase tracking-widest px-1">Comissão Padrão - Serviços (%)</label>
+             <input
+               type="number"
+               step="0.1"
+               value={form.default_service_commission_percent ?? ''}
+               onChange={(e) => {
+                 const value = e.target.value;
+                 setForm({
+                   ...form,
+                   default_service_commission_percent: value === '' ? undefined : Number(value),
+                 });
+               }}
+               className="w-full bg-[#0A0A0A] border border-[#262626] rounded-2xl px-6 py-4 focus:outline-none focus:border-emerald-500/50 text-white text-sm"
+               placeholder="50"
+             />
+             <p className="text-[10px] text-neutral-500 px-1">Valor em percentual aplicado por padrão aos serviços deste profissional.</p>
+           </div>
+           <div className="space-y-2">
+             <label className="text-[10px] font-black text-neutral-400 uppercase tracking-widest px-1">Comissão Padrão - Produtos (%)</label>
+             <input
+               type="number"
+               step="0.1"
+               value={form.default_product_commission_percent ?? ''}
+               onChange={(e) => {
+                 const value = e.target.value;
+                 setForm({
+                   ...form,
+                   default_product_commission_percent: value === '' ? undefined : Number(value),
+                 });
+               }}
+               className="w-full bg-[#0A0A0A] border border-[#262626] rounded-2xl px-6 py-4 focus:outline-none focus:border-emerald-500/50 text-white text-sm"
+               placeholder="10"
+             />
+             <p className="text-[10px] text-neutral-500 px-1">Valor em percentual aplicado por padrão aos produtos vendidos por este profissional.</p>
+           </div>
+           <div className="space-y-2">
              <label className="text-[10px] font-black text-neutral-400 uppercase tracking-widest px-1">Status de Serviço (Gerido em Usuários)</label>
              <div className="flex items-center gap-4 pt-2">
                <div
@@ -460,6 +496,22 @@ const ServiceModal = memo(({ show, onClose, onSave, editingItem, form, setForm }
           </div>
         </div>
         <div className="space-y-2">
+          <label className="text-[10px] font-black text-neutral-400 uppercase tracking-widest px-1">Comissão (% do serviço)</label>
+          <div className="relative">
+            <input
+              type="number"
+              step="0.1"
+              value={form.commission_percent ?? ''}
+              onChange={(e) => {
+                const val = e.target.value;
+                setForm({ ...form, commission_percent: val === '' ? undefined : Number(val) });
+              }}
+              className="w-full bg-[#0A0A0A] border border-[#262626] rounded-2xl px-6 py-4 focus:outline-none focus:border-emerald-500/50 text-white text-sm"
+              placeholder="50"
+            />
+          </div>
+        </div>
+        <div className="space-y-2">
           <label className="text-[10px] font-black text-neutral-400 uppercase tracking-widest px-1">Duração Média (Minutos)</label>
           <div className="relative">
             <span className="absolute right-6 top-1/2 -translate-y-1/2 text-neutral-400 font-bold">min</span>
@@ -551,6 +603,20 @@ const ProductModal = memo(({ show, onClose, onSave, editingItem, form, setForm }
               placeholder="0.00"
             />
           </div>
+        </div>
+        <div className="space-y-2">
+          <label className="text-[10px] font-black text-neutral-400 uppercase tracking-widest px-1">Comissão (% do produto)</label>
+          <input
+            type="number"
+            step="0.1"
+            value={form.commission_percent ?? ''}
+            onChange={(e) => {
+              const val = e.target.value;
+              setForm({ ...form, commission_percent: val === '' ? undefined : Number(val) });
+            }}
+            className="w-full bg-[#0A0A0A] border border-[#262626] rounded-2xl px-6 py-4 focus:outline-none focus:border-emerald-500/50 text-white text-sm"
+            placeholder="10"
+          />
         </div>
         <div className="space-y-2">
           <label className="text-[10px] font-black text-neutral-400 uppercase tracking-widest px-1">Quantidade em Estoque</label>
@@ -904,6 +970,50 @@ export default function Settings() {
   const [controlLoading, setControlLoading] = useState(null); // 'start', 'stop', 'restart'
   const [systemMessage, setSystemMessage] = useState(null);
   const [analysisContext, setAnalysisContext] = useState('');
+
+  // === ESTADOS E HOOKS PARA QR CODE AMPLIADO ===
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [timeSinceLastUpdate, setTimeSinceLastUpdate] = useState(0);
+
+  const openModal = useCallback(() => setIsModalOpen(true), []);
+  const closeModal = useCallback(() => setIsModalOpen(false), []);
+
+  useEffect(() => {
+    if (botStatus?.status !== 'waiting_qr') {
+      setTimeSinceLastUpdate(0);
+      return;
+    }
+
+    const calcElapsed = () => {
+      if (!botStatus?.last_update) return 0;
+      const elapsed = Math.floor((new Date() - new Date(botStatus.last_update)) / 1000);
+      return elapsed > 0 ? elapsed : 0;
+    };
+
+    setTimeSinceLastUpdate(calcElapsed());
+
+    const interval = setInterval(() => {
+      setTimeSinceLastUpdate(calcElapsed());
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [botStatus?.last_update, botStatus?.status]);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        closeModal();
+      }
+    };
+    if (isModalOpen) {
+      window.addEventListener('keydown', handleKeyDown);
+    }
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isModalOpen, closeModal]);
+
+  const isQrExpired = botStatus?.status === 'waiting_qr' && timeSinceLastUpdate > 60;
 
   // Busca configurações do bot
   const fetchSettings = useCallback(() => {
@@ -1296,7 +1406,7 @@ export default function Settings() {
   const handleOpenServiceModal = useCallback((service = null) => {
     setEditingItem(service);
     setServiceForm(service ? JSON.parse(JSON.stringify(service)) : {
-      name: '', description: '', price: 0, duration_min: 30, category: 'serviço', active: true
+      name: '', description: '', price: 0, duration_min: 30, category: 'serviço', commission_percent: undefined, active: true
     });
     setShowServiceModal(true);
   }, []);
@@ -1310,7 +1420,7 @@ export default function Settings() {
   const handleOpenProductModal = useCallback((product = null) => {
     setEditingItem(product);
     setProductForm(product ? JSON.parse(JSON.stringify(product)) : {
-      name: '', description: '', price: 0, stock: 0, active: true, show_in_bot: false
+      name: '', description: '', price: 0, commission_percent: undefined, stock: 0, active: true, show_in_bot: false
     });
     setShowProductModal(true);
   }, []);
@@ -1598,18 +1708,30 @@ export default function Settings() {
 
         {/* ABA: CONEXÃO (QR CODE) */}
         {activeTab === 'conexao' && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+          <>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             <div className="glass-panel p-8 rounded-3xl border border-[#262626] space-y-6 flex flex-col items-center justify-center text-center">
               <div className="space-y-2">
                 <h2 className="text-2xl font-bold text-white">Status da Conexão</h2>
                 <div className="flex items-center justify-center gap-2">
-                  <div className={`w-3 h-3 rounded-full animate-pulse ${botStatus?.status === 'online' ? 'bg-emerald-500 shadow-[0_0_10px_#10b981]' :
-                    botStatus?.status === 'waiting_qr' ? 'bg-amber-500 shadow-[0_0_10px_#f59e0b]' : 'bg-red-500'
-                    }`} />
-                  <span className="text-neutral-400 uppercase text-xs font-bold tracking-widest">
+                  <div className={`w-3 h-3 rounded-full ${
+                    botStatus?.status === 'online' ? 'bg-emerald-500 shadow-[0_0_10px_#10b981] animate-pulse' :
+                    (botStatus?.status === 'waiting_qr' && isQrExpired) ? 'bg-rose-500 shadow-[0_0_10px_#f43f5e]' :
+                    (botStatus?.status === 'waiting_qr' && timeSinceLastUpdate <= 5) ? 'bg-sky-400 shadow-[0_0_10px_#38bdf8] animate-pulse' :
+                    botStatus?.status === 'waiting_qr' ? 'bg-amber-500 shadow-[0_0_10px_#f59e0b] animate-pulse' :
+                    'bg-red-500'
+                  }`} />
+                  <span className={`uppercase text-xs font-bold tracking-widest ${
+                    botStatus?.status === 'online' ? 'text-emerald-400' :
+                    (botStatus?.status === 'waiting_qr' && isQrExpired) ? 'text-rose-400' :
+                    (botStatus?.status === 'waiting_qr' && timeSinceLastUpdate <= 5) ? 'text-sky-400' :
+                    botStatus?.status === 'waiting_qr' ? 'text-amber-400' : 'text-red-400'
+                  }`}>
                     {botStatus?.status === 'online' ? 'Conectado' :
-                      botStatus?.status === 'waiting_qr' ? 'Aguardando QR Code' :
-                        (botStatus && botStatus.status !== 'offline') ? 'Conectado' : 'Desconectado'}
+                      (botStatus?.status === 'waiting_qr' && isQrExpired) ? 'QR expirado' :
+                      (botStatus?.status === 'waiting_qr' && timeSinceLastUpdate <= 5) ? 'QR atualizado' :
+                      botStatus?.status === 'waiting_qr' ? 'Aguardando escaneamento...' :
+                      (botStatus && botStatus.status !== 'offline') ? 'Conectado' : 'Desconectado'}
                   </span>
                 </div>
               </div>
@@ -1627,11 +1749,64 @@ export default function Settings() {
               )}
 
               {botStatus?.status === 'waiting_qr' && botStatus?.qr_code && (
-                <div className="space-y-6">
-                  <div className="p-4 bg-white rounded-2xl shadow-2xl mx-auto w-fit">
-                    <img src={botStatus.qr_code} alt="QR Code WhatsApp" className="w-64 h-64" />
-                  </div>
-                  <p className="text-amber-400 text-sm font-medium animate-pulse">Aguardando escaneamento...</p>
+                <div className="space-y-6 w-full flex flex-col items-center">
+                  {isQrExpired ? (
+                    /* QR CODE EXPIRADO */
+                    <div className="relative w-full max-w-[360px] md:max-w-[460px] mx-auto">
+                      <div className="qr-container bg-white p-5 rounded-2xl shadow-none mx-auto w-fit flex items-center justify-center select-none pointer-events-none">
+                        <img 
+                          src={botStatus.qr_code} 
+                          alt="QR Code WhatsApp Expirado" 
+                          className="qr-code-img filter blur-[8px] opacity-25"
+                        />
+                      </div>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-black/60 backdrop-blur-[2px] rounded-2xl border border-red-500/20">
+                        <div className="bg-red-500/10 p-3 rounded-full border border-red-500/20 mb-2">
+                          <AlertCircle className="w-10 h-10 text-red-500 animate-pulse" />
+                        </div>
+                        <p className="text-red-400 font-bold text-base">QR expirado</p>
+                        <p className="text-neutral-300 text-xs mt-1 mb-4 max-w-[240px]">
+                          O código QR expirou por inatividade para garantir sua segurança.
+                        </p>
+                        <button
+                          onClick={() => handleContainerControl('restart')}
+                          disabled={controlLoading}
+                          className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-red-500 hover:bg-red-600 text-white transition-all shadow-lg shadow-red-500/20 active:scale-95 cursor-pointer"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${controlLoading === 'restart' ? 'animate-spin' : ''}`} />
+                          Gerar novo QR
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    /* QR CODE ATIVO */
+                    <>
+                      <div className="qr-container bg-white p-[20px] rounded-2xl shadow-none mx-auto w-fit flex items-center justify-center border-0">
+                        <img 
+                          src={botStatus.qr_code} 
+                          alt="QR Code WhatsApp" 
+                          className="qr-code-img cursor-pointer transition-all hover:scale-[1.02]"
+                          onClick={openModal}
+                          title="Clique para ampliar"
+                        />
+                      </div>
+                      
+                      <div className="flex flex-col items-center gap-3">
+                        <button
+                          onClick={openModal}
+                          className="flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-sm font-semibold bg-primary text-secondary hover:bg-primaryHover hover:scale-[1.03] active:scale-95 transition-all shadow-lg shadow-primary/20 cursor-pointer"
+                        >
+                          <Maximize2 className="w-4 h-4" />
+                          Abrir QR em tela cheia
+                        </button>
+                        
+                        <div className="flex items-center gap-1.5 text-xs text-neutral-400 bg-[#0A0A0A] px-3.5 py-1.5 rounded-full border border-[#262626]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping" />
+                          <span>Expira em: <strong className="text-white">{Math.max(0, 60 - timeSinceLastUpdate)}s</strong></span>
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -1714,7 +1889,53 @@ export default function Settings() {
               </div>
             </div>
           </div>
-        )}
+
+          {/* MODAL FULLSCREEN QR AMPLIAÇÃO */}
+          {isModalOpen && botStatus?.qr_code && (
+            <div 
+              className="fixed inset-0 z-[200] flex flex-col items-center justify-center bg-black/85 backdrop-blur-md transition-all duration-300 animate-in fade-in"
+              onClick={closeModal}
+            >
+              <div 
+                className="relative p-6 max-w-lg w-full flex flex-col items-center justify-center space-y-6 animate-in zoom-in-95 duration-200"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {/* Botão Fechar no Canto Superior Direito */}
+                <button 
+                  onClick={closeModal}
+                  className="absolute -top-12 right-4 md:right-0 p-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all cursor-pointer"
+                  title="Fechar"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+
+                <div className="bg-white p-[20px] rounded-3xl shadow-2xl flex items-center justify-center border-0 select-none">
+                  <img 
+                    src={botStatus.qr_code} 
+                    alt="QR Code WhatsApp Ampliado" 
+                    className="w-[300px] h-[300px] sm:w-[400px] sm:h-[400px] md:w-[500px] md:h-[500px] max-w-[90vw] max-h-[90vw] aspect-square object-contain bg-white"
+                    style={{ imageRendering: 'crisp-edges', MozImageRendering: 'crisp-edges', WebkitImageRendering: 'pixelated' }}
+                  />
+                </div>
+
+                <div className="text-center space-y-1.5">
+                  <p className="text-white font-semibold text-lg">QR Code Ampliado</p>
+                  <p className="text-neutral-400 text-sm">Escaneie o QR Code acima a uma distância confortável.</p>
+                </div>
+
+                <button 
+                  onClick={closeModal}
+                  className="px-6 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-sm font-semibold transition-all cursor-pointer active:scale-95 shadow-md"
+                >
+                  Fechar
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
 
         {/* ABA: PERFIL EMPRESA */}
         {activeTab === 'perfil' && draftSettings?.company?.empresa && (
@@ -2333,6 +2554,9 @@ export default function Settings() {
                               <span className="flex items-center gap-1 text-sky-400 font-bold"><Clock className="w-3 h-3" /> {s.duration_min}min</span>
                               <span className="text-emerald-400 font-black text-lg">R$ {parseFloat(s.price).toFixed(2)}</span>
                             </div>
+                            {s.commission_percent !== undefined && s.commission_percent !== null && (
+                              <p className="text-[10px] text-neutral-400 uppercase tracking-widest mt-2">Comissão: {parseFloat(s.commission_percent).toFixed(1)}%</p>
+                            )}
                           </div>
                           <div className="flex gap-2">
                             <button onClick={() => handleOpenServiceModal(s)} className="p-3 bg-[#0A0A0A] hover:bg-white/10 rounded-xl transition-all"><Settings2 className="w-5 h-5 text-neutral-400" /></button>
@@ -2379,6 +2603,9 @@ export default function Settings() {
                             <div>
                               <p className="text-[10px] text-neutral-400 uppercase font-black tracking-widest mb-1">Preço unitário</p>
                               <p className="text-xl font-black text-amber-500">R$ {parseFloat(p.price || 0).toFixed(2)}</p>
+                              {p.commission_percent !== undefined && p.commission_percent !== null && (
+                                <p className="text-[10px] text-neutral-400 uppercase tracking-widest mt-2">Comissão: {parseFloat(p.commission_percent).toFixed(1)}%</p>
+                              )}
                             </div>
                             <div className="text-right">
                               <p className="text-[10px] text-neutral-400 uppercase font-black tracking-widest mb-1">Estoque</p>

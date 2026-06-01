@@ -51,7 +51,7 @@ const internalNotifySchema = z.object({
 });
 
 const appointmentStatusSchema = z.object({
-  status: z.enum(['scheduled', 'confirmed', 'cancelled', 'completed', 'no_show']),
+  status: z.enum(['scheduled', 'confirmed', 'cancelled', 'completed', 'no_show', 'waiting', 'calling', 'in_progress']),
 });
 
 const appointmentFinancialItemSchema = z.object({
@@ -105,6 +105,8 @@ const professionalSchema = z.object({
   specialties: z.array(z.string().max(120)).optional(),
   active: z.boolean().optional(),
   working_hours: z.record(z.any()).optional(),
+  default_service_commission_percent: z.coerce.number().min(0).max(100).optional(),
+  default_product_commission_percent: z.coerce.number().min(0).max(100).optional(),
   metadata: z.record(z.any()).optional(),
 });
 
@@ -113,6 +115,7 @@ const serviceSchema = z.object({
   description: optionalSafeString(1000),
   price: z.coerce.number().min(0).max(100000).optional(),
   duration_min: z.coerce.number().int().min(1).max(1440).optional(),
+  commission_percent: z.coerce.number().min(0).max(100).optional(),
   category: optionalSafeString(80),
   active: z.boolean().optional(),
   metadata: z.record(z.any()).optional(),
@@ -125,6 +128,7 @@ const productSchema = z.object({
   price: z.coerce.number().min(0).max(100000).optional(),
   stock_quantity: z.coerce.number().int().min(0).max(1000000).optional(),
   stock: z.coerce.number().int().min(0).max(1000000).optional(),
+  commission_percent: z.coerce.number().min(0).max(100).optional(),
   show_in_bot: z.boolean().optional(),
   active: z.boolean().optional(),
   metadata: z.record(z.any()).optional(),

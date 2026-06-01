@@ -39,3 +39,48 @@
   backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, 0.05);
 }
+
+/* WhatsApp QR Code improvements */
+.qr-container {
+  background-color: #ffffff !important;
+  padding: 20px !important;
+  border-radius: 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: none !important;
+  border: none !important;
+}
+
+.qr-code-img {
+  width: 320px;
+  height: 320px;
+  min-width: 280px;
+  min-height: 280px;
+  max-width: 100%;
+  aspect-ratio: 1 / 1;
+  background-color: #ffffff !important;
+  image-rendering: -moz-crisp-edges;
+  image-rendering: -webkit-crisp-edges;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  filter: none !important;
+}
+
+@media (min-width: 1440px) {
+  .qr-code-img {
+    width: 420px;
+    height: 420px;
+  }
+}
+
+@media (max-width: 640px) {
+  .qr-code-img {
+    width: 100%;
+    height: auto;
+    max-width: 340px;
+  }
+}

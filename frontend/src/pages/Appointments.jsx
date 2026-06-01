@@ -1,5 +1,5 @@
 import { useEffect, useState, Fragment } from 'react';
-import { Calendar, Clock, User, Phone, CheckCircle2, XCircle, AlertCircle, RefreshCw, Search, Filter, MessageCircle, ExternalLink, ChevronDown, ChevronUp, MoreVertical, Plus, ShoppingBag, Trash2 } from 'lucide-react';
+import { Calendar, Clock, Play, User, Phone, CheckCircle2, XCircle, AlertCircle, RefreshCw, Search, Filter, MessageCircle, ExternalLink, ChevronDown, ChevronUp, MoreVertical, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { API_URL, fetchWithAuth } from '../api';
 import { getProfessionalColor } from '../utils/colorHelper';
 
@@ -17,6 +17,15 @@ export default function Appointments() {
   const [productForm, setProductForm] = useState({ name: '', price: '' });
   const [addingProduct, setAddingProduct] = useState(false);
   const [products, setProducts] = useState([]);
+  const [services, setServices] = useState([]);
+  const [professionalsList, setProfessionalsList] = useState([]);
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [createForm, setCreateForm] = useState({ customer_name: '', customer_phone: '', service_id: '', appointment_date: '', appointment_time: '', professional_id: 'any' });
+
+  // Walk-In States
+  const [showWalkInModal, setShowWalkInModal] = useState(false);
+  const [walkInForm, setWalkInForm] = useState({ customer_name: '', customer_phone: '', service_id: '', professional_id: 'any' });
+  const [creatingWalkIn, setCreatingWalkIn] = useState(false);
 
   // Modal de Desconto
   const [isDiscountModalOpen, setIsDiscountModalOpen] = useState(false);
@@ -55,6 +64,25 @@ export default function Appointments() {
     fetchProducts();
   }, [filterStatus, filterProfessional, filterDates.start, filterDates.end]);
 
+  const fetchServices = () => {
+    fetchWithAuth(`${API_URL}/api/services?activeOnly=true`)
+      .then(r => r.json())
+      .then(d => setServices(Array.isArray(d) ? d : []))
+      .catch(console.error);
+  };
+
+  const fetchProfessionalsForForm = () => {
+    fetchWithAuth(`${API_URL}/api/professionals`)
+      .then(r => r.json())
+      .then(d => setProfessionalsList(Array.isArray(d) ? d : []))
+      .catch(console.error);
+  };
+
+  useEffect(() => {
+    fetchServices();
+    fetchProfessionalsForForm();
+  }, []);
+
   const handleStatusUpdate = async (id, newStatus) => {
     try {
       const res = await fetchWithAuth(`${API_URL}/api/appointments/${id}/status`, {
@@ -67,6 +95,43 @@ export default function Appointments() {
       }
     } catch (e) {
       console.error(e);
+    }
+  };
+
+  const handleCreateWalkIn = async (e) => {
+    e.preventDefault();
+    if (!walkInForm.customer_name || !walkInForm.service_id) return;
+    
+    setCreatingWalkIn(true);
+    try {
+      const payload = {
+        customer_name: walkInForm.customer_name,
+        customer_phone: walkInForm.customer_phone || null,
+        service_id: walkInForm.service_id,
+        professional_id: walkInForm.professional_id === 'any' ? null : walkInForm.professional_id,
+        professional_preference: walkInForm.professional_id === 'any' ? 'any' : 'explicit',
+        notes: { walk_in: true }
+      };
+      
+      const res = await fetchWithAuth(`${API_URL}/api/attendance-queue/walk-in`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      
+      if (res.ok) {
+        setShowWalkInModal(false);
+        setWalkInForm({ customer_name: '', customer_phone: '', service_id: '', professional_id: 'any' });
+        fetchAppointments();
+      } else {
+        const errorData = await res.json();
+        alert('Erro ao criar atendimento avulso: ' + (errorData.error || 'Erro desconhecido'));
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Erro de conexão ao criar atendimento avulso');
+    } finally {
+      setCreatingWalkIn(false);
     }
   };
 
@@ -127,6 +192,9 @@ export default function Appointments() {
     cancelled: 'bg-red-500/10 text-red-400 border-red-500/20',
     completed: 'bg-purple-500/10 text-purple-400 border-purple-500/20',
     no_show: 'bg-orange-500/10 text-orange-400 border-orange-500/20',
+    waiting: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20',
+    calling: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
+    in_progress: 'bg-pink-500/10 text-pink-400 border-pink-500/20',
   };
 
   const statusLabels = {
@@ -135,6 +203,9 @@ export default function Appointments() {
     cancelled: 'Cancelado',
     completed: 'Concluído',
     no_show: 'Faltou',
+    waiting: 'Aguardando',
+    calling: 'Chamando',
+    in_progress: 'Em Atendimento',
   };
 
   const formatWhatsAppLink = (phone) => {
@@ -179,12 +250,26 @@ export default function Appointments() {
           <h1 className="text-3xl font-bold text-white">Agendamentos</h1>
           <p className="text-neutral-400 mt-1">Gerencie a agenda da barbearia em tempo real.</p>
         </div>
-        <button
-          onClick={fetchAppointments}
-          className="p-2.5 bg-emerald-500 text-white rounded-xl hover:scale-105 active:scale-95 transition-all shadow-lg shadow-emerald-500/20"
-        >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={fetchAppointments}
+            className="p-2.5 bg-emerald-500 text-white rounded-xl hover:scale-105 active:scale-95 transition-all shadow-lg shadow-emerald-500/20"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+          <button
+            onClick={() => setShowCreateModal(true)}
+            className="p-2.5 bg-blue-500 text-white rounded-xl hover:scale-105 active:scale-95 transition-all shadow-lg shadow-blue-500/20 font-bold"
+          >
+            Criar Agendamento
+          </button>
+          <button
+            onClick={() => setShowWalkInModal(true)}
+            className="p-2.5 bg-cyan-500 text-white rounded-xl hover:scale-105 active:scale-95 transition-all shadow-lg shadow-cyan-500/20 font-bold"
+          >
+            + Atendimento Avulso
+          </button>
+        </div>
       </header>
 
       {/* FILTROS */}
@@ -444,26 +529,58 @@ export default function Appointments() {
                              </div>
                              
                              <div className="space-y-4">
-                                <h4 className="text-xs font-bold text-emerald-400 uppercase tracking-widest">Ações Rápidas</h4>
-                                <div className="flex flex-col gap-2">
-                                   {app.status === 'confirmed' && (
-                                      <button
-                                        onClick={(e) => { e.stopPropagation(); handleStatusUpdate(app.id, 'completed'); }}
-                                        className="w-full flex items-center justify-center gap-3 px-6 py-3 bg-purple-500 text-white rounded-xl font-bold hover:bg-purple-600 transition-all shadow-lg shadow-purple-500/20"
-                                      >
-                                        <CheckCircle2 className="w-5 h-5" /> Finalizar Atendimento
-                                      </button>
-                                   )}
-                                   {app.status === 'scheduled' && (
-                                      <button
-                                        onClick={(e) => { e.stopPropagation(); handleStatusUpdate(app.id, 'confirmed'); }}
-                                        className="w-full flex items-center justify-center gap-3 px-6 py-3 bg-emerald-500 text-white rounded-xl font-bold hover:bg-emerald-600 transition-all shadow-lg shadow-emerald-500/20"
-                                      >
-                                        <CheckCircle2 className="w-5 h-5" /> Confirmar Presença
-                                      </button>
-                                   )}
-                                </div>
-                             </div>
+                                 <h4 className="text-xs font-bold text-emerald-400 uppercase tracking-widest">Ações Rápidas</h4>
+                                 <div className="flex flex-col gap-2">
+                                    {(app.status === 'scheduled' || app.status === 'confirmed') && (
+                                       <button
+                                         onClick={(e) => { e.stopPropagation(); handleStatusUpdate(app.id, 'waiting'); }}
+                                         className="w-full flex items-center justify-center gap-3 px-6 py-3 bg-cyan-500 text-white rounded-xl font-bold hover:bg-cyan-600 transition-all shadow-lg shadow-cyan-500/20"
+                                       >
+                                         <Clock className="w-5 h-5" /> Fazer Check-In (Fila)
+                                       </button>
+                                    )}
+                                    {app.status === 'waiting' && (
+                                       <>
+                                         <button
+                                           onClick={(e) => { e.stopPropagation(); handleStatusUpdate(app.id, 'calling'); }}
+                                           className="w-full flex items-center justify-center gap-3 px-6 py-3 bg-amber-500 text-white rounded-xl font-bold hover:bg-amber-600 transition-all shadow-lg shadow-amber-500/20"
+                                         >
+                                           <User className="w-5 h-5" /> Chamar Cliente
+                                         </button>
+                                         <button
+                                           onClick={(e) => { e.stopPropagation(); handleStatusUpdate(app.id, 'in_progress'); }}
+                                           className="w-full flex items-center justify-center gap-3 px-6 py-3 bg-pink-500 text-white rounded-xl font-bold hover:bg-pink-600 transition-all shadow-lg shadow-pink-500/20 mt-2"
+                                         >
+                                           <Play className="w-5 h-5" /> Iniciar Atendimento
+                                         </button>
+                                       </>
+                                    )}
+                                    {app.status === 'calling' && (
+                                       <button
+                                         onClick={(e) => { e.stopPropagation(); handleStatusUpdate(app.id, 'in_progress'); }}
+                                         className="w-full flex items-center justify-center gap-3 px-6 py-3 bg-pink-500 text-white rounded-xl font-bold hover:bg-pink-600 transition-all shadow-lg shadow-pink-500/20"
+                                       >
+                                         <Play className="w-5 h-5" /> Iniciar Atendimento
+                                       </button>
+                                    )}
+                                    {app.status === 'in_progress' && (
+                                       <button
+                                         onClick={(e) => { e.stopPropagation(); handleStatusUpdate(app.id, 'completed'); }}
+                                         className="w-full flex items-center justify-center gap-3 px-6 py-3 bg-purple-500 text-white rounded-xl font-bold hover:bg-purple-600 transition-all shadow-lg shadow-purple-500/20"
+                                       >
+                                         <CheckCircle2 className="w-5 h-5" /> Finalizar e Cobrar
+                                       </button>
+                                    )}
+                                    {['scheduled', 'confirmed', 'waiting', 'calling'].includes(app.status) && (
+                                       <button
+                                         onClick={(e) => { e.stopPropagation(); handleStatusUpdate(app.id, 'no_show'); }}
+                                         className="w-full flex items-center justify-center gap-3 px-6 py-3 bg-orange-500/10 text-orange-400 rounded-xl font-bold hover:bg-orange-500/20 border border-orange-500/20 transition-all mt-2"
+                                       >
+                                         <AlertCircle className="w-5 h-5" /> Marcar como No-Show
+                                       </button>
+                                    )}
+                                 </div>
+                              </div>
                           </div>
                        </td>
                     </tr>
@@ -559,6 +676,96 @@ export default function Appointments() {
         </div>
       )}
 
+      {showCreateModal && (
+        <div className="fixed inset-0 flex items-center justify-center bg-black/60 z-50">
+          <form onSubmit={async (e) => {
+              e.preventDefault();
+              const selectedService = services.find(s => s.id === createForm.service_id);
+              const duration = selectedService ? (selectedService.duration_min || selectedService.duracao_min || 30) : 30;
+              const priceVal = selectedService ? (selectedService.price || selectedService.valor || 0) : 0;
+
+              // Calcula o end_time somando duration_min ao appointment_time (ex: "14:00")
+              const calculateEndTime = (startTime, durationMin) => {
+                if (!startTime) return '';
+                const [hours, minutes] = startTime.split(':').map(Number);
+                const totalMinutes = hours * 60 + minutes + durationMin;
+                const endHours = String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0');
+                const endMinutes = String(totalMinutes % 60).padStart(2, '0');
+                return `${endHours}:${endMinutes}`;
+              };
+
+              const endTime = calculateEndTime(createForm.appointment_time, duration);
+
+              const payload = {
+                phone_id: createForm.customer_phone,
+                customer_name: createForm.customer_name,
+                customer_phone: createForm.customer_phone,
+                service_id: createForm.service_id,
+                service_name: selectedService?.name || '',
+                appointment_date: createForm.appointment_date,
+                appointment_time: createForm.appointment_time,
+                end_time: endTime,
+                duration_min: duration,
+                source: 'web',
+                items: [],
+                price: priceVal,
+                total_price: priceVal
+              };
+
+              if (createForm.professional_id && createForm.professional_id !== 'any') {
+                const prof = professionalsList.find(p => p.id === createForm.professional_id);
+                payload.professional_id = prof?.id;
+                payload.professional_name = prof?.name;
+              } else {
+                payload.professional_preference = 'any';
+              }
+
+              try {
+                const res = await fetchWithAuth(`${API_URL}/api/appointments`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(payload),
+                });
+                if (res.ok) {
+                  const created = await res.json();
+                  setAppointments(prev => [created, ...prev]);
+                  setShowCreateModal(false);
+                  setCreateForm({ customer_name: '', customer_phone: '', service_id: '', appointment_date: '', appointment_time: '', professional_id: 'any' });
+                  fetchAppointments(); // Atualiza a lista completa
+                } else {
+                  const errorData = await res.json();
+                  alert('Erro ao criar agendamento: ' + (errorData.error || 'Erro interno da API'));
+                }
+              } catch (err) {
+                console.error(err);
+                alert('Erro de conexão ao criar agendamento.');
+              }
+          }} className="bg-[#0A0A0A] p-6 rounded-2xl border border-[#262626] w-full max-w-lg">
+            <h3 className="text-white text-lg font-bold mb-4">Criar Agendamento</h3>
+            <div className="grid grid-cols-1 gap-3">
+              <input required value={createForm.customer_name} onChange={e => setCreateForm(f => ({ ...f, customer_name: e.target.value }))} placeholder="Nome do cliente" className="p-3 rounded bg-white/5 text-white" />
+              <input required value={createForm.customer_phone} onChange={e => setCreateForm(f => ({ ...f, customer_phone: e.target.value }))} placeholder="Telefone" className="p-3 rounded bg-white/5 text-white" />
+              <select required value={createForm.service_id} onChange={e => setCreateForm(f => ({ ...f, service_id: e.target.value }))} className="p-3 rounded bg-white/5 text-white">
+                <option value="">Selecione um serviço</option>
+                {services.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+              <div className="flex gap-2">
+                <input required type="date" value={createForm.appointment_date} onChange={e => setCreateForm(f => ({ ...f, appointment_date: e.target.value }))} className="p-3 rounded bg-white/5 text-white flex-1" />
+                <input required type="time" value={createForm.appointment_time} onChange={e => setCreateForm(f => ({ ...f, appointment_time: e.target.value }))} className="p-3 rounded bg-white/5 text-white w-36" />
+              </div>
+              <select value={createForm.professional_id} onChange={e => setCreateForm(f => ({ ...f, professional_id: e.target.value }))} className="p-3 rounded bg-white/5 text-white">
+                <option value="any">Tanto faz</option>
+                {professionalsList.filter(p => p.active).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 mt-4">
+              <button type="button" onClick={() => setShowCreateModal(false)} className="px-4 py-2 rounded bg-white/5">Cancelar</button>
+              <button type="submit" className="px-4 py-2 rounded bg-emerald-500 text-white">Criar</button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* MODAL APLICAR DESCONTO */}
       {isDiscountModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-300">
@@ -613,6 +820,96 @@ export default function Appointments() {
                       className="flex-1 px-6 py-3 bg-orange-500 text-white rounded-xl font-bold shadow-lg shadow-orange-500/20 hover:scale-[1.02] active:scale-95 transition-all disabled:opacity-50"
                     >
                       {applyingDiscount ? 'Aplicando...' : 'Aplicar'}
+                    </button>
+                 </div>
+              </form>
+           </div>
+        </div>
+      )}
+
+      {/* MODAL CRIAR ATENDIMENTO AVULSO */}
+      {showWalkInModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-300">
+           <div className="bg-[#0A0A0A] w-full max-w-md p-8 rounded-3xl border border-[#262626] shadow-2xl space-y-6 animate-in zoom-in-95 duration-200">
+              <div className="flex items-center gap-3">
+                 <div className="w-12 h-12 bg-cyan-500/20 rounded-2xl flex items-center justify-center">
+                    <User className="w-6 h-6 text-cyan-400" />
+                 </div>
+                 <div>
+                    <h3 className="text-xl font-bold text-white">Atendimento Avulso</h3>
+                    <p className="text-xs text-cyan-400 uppercase tracking-widest font-bold">Cliente de Balcão</p>
+                 </div>
+              </div>
+
+              <form onSubmit={handleCreateWalkIn} className="space-y-4">
+                 <div className="space-y-2">
+                    <label className="text-xs font-bold text-neutral-400 uppercase tracking-wider">Nome do Cliente</label>
+                    <input
+                      autoFocus
+                      type="text"
+                      required
+                      placeholder="Ex: João da Silva"
+                      value={walkInForm.customer_name}
+                      onChange={(e) => setWalkInForm({...walkInForm, customer_name: e.target.value})}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-cyan-500/50 transition-all"
+                    />
+                 </div>
+                 <div className="space-y-2">
+                    <label className="text-xs font-bold text-neutral-400 uppercase tracking-wider">Telefone (Opcional)</label>
+                    <input
+                      type="text"
+                      placeholder="Ex: (11) 99999-9999"
+                      value={walkInForm.customer_phone}
+                      onChange={(e) => setWalkInForm({...walkInForm, customer_phone: e.target.value})}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-cyan-500/50 transition-all"
+                    />
+                 </div>
+                 <div className="space-y-2">
+                    <label className="text-xs font-bold text-neutral-400 uppercase tracking-wider">Serviço</label>
+                    <select
+                      required
+                      value={walkInForm.service_id}
+                      onChange={(e) => setWalkInForm({...walkInForm, service_id: e.target.value})}
+                      className="w-full bg-white/5 border border-[#262626] rounded-xl px-4 py-3 text-white focus:outline-none focus:border-cyan-500/50 transition-all appearance-none cursor-pointer"
+                    >
+                      <option value="" className="bg-secondary text-white">Selecione um serviço...</option>
+                      {services.map(s => (
+                        <option key={s.id} value={s.id} className="bg-[#121212] text-white">
+                          {s.name} (R$ {parseFloat(s.price || 0).toFixed(2)})
+                        </option>
+                      ))}
+                    </select>
+                 </div>
+                 <div className="space-y-2">
+                    <label className="text-xs font-bold text-neutral-400 uppercase tracking-wider">Barbeiro</label>
+                    <select
+                      value={walkInForm.professional_id}
+                      onChange={(e) => setWalkInForm({...walkInForm, professional_id: e.target.value})}
+                      className="w-full bg-white/5 border border-[#262626] rounded-xl px-4 py-3 text-white focus:outline-none focus:border-cyan-500/50 transition-all appearance-none cursor-pointer"
+                    >
+                      <option value="any" className="bg-[#121212] text-white">Tanto faz (Fila justa)</option>
+                      {professionalsList.filter(p => p.active).map(p => (
+                        <option key={p.id} value={p.id} className="bg-[#121212] text-white">
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                 </div>
+
+                 <div className="flex gap-3 pt-4">
+                    <button
+                      type="button"
+                      onClick={() => setShowWalkInModal(false)}
+                      className="flex-1 px-6 py-3 bg-white/5 text-white rounded-xl font-bold border border-white/5 hover:bg-white/10 transition-all"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={creatingWalkIn}
+                      className="flex-1 px-6 py-3 bg-cyan-500 text-white rounded-xl font-bold shadow-lg shadow-cyan-500/20 hover:scale-[1.02] active:scale-95 transition-all disabled:opacity-50"
+                    >
+                      {creatingWalkIn ? 'Salvando...' : 'Confirmar'}
                     </button>
                  </div>
               </form>

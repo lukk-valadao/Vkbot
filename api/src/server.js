@@ -396,11 +396,17 @@ async function ensureLegacyTables() {
         );
     `);
 
-    // Garante que colunas financeiras existam se a tabela já foi criada anteriormente
+    // Garante que colunas financeiras e operacionais existam se a tabela já foi criada anteriormente
     const columnsToAdd = [
         { name: 'price', type: 'NUMERIC(10,2) DEFAULT 0.0' },
         { name: 'items', type: "JSONB NOT NULL DEFAULT '[]'::jsonb" },
-        { name: 'total_price', type: 'NUMERIC(10,2) DEFAULT 0.0' }
+        { name: 'total_price', type: 'NUMERIC(10,2) DEFAULT 0.0' },
+        { name: 'origin', type: "VARCHAR(30) DEFAULT 'whatsapp'" },
+        { name: 'arrived_at', type: "TIMESTAMP" },
+        { name: 'started_at', type: "TIMESTAMP" },
+        { name: 'finished_at', type: "TIMESTAMP" },
+        { name: 'queue_position', type: "INT DEFAULT 0" },
+        { name: 'professional_preference', type: "VARCHAR(20) DEFAULT 'explicit'" }
     ];
 
     for (const col of columnsToAdd) {
@@ -413,6 +419,18 @@ async function ensureLegacyTables() {
             END $$;
         `);
     }
+
+    // Atualiza a restrição de status para incluir os novos status de fila
+    await pool.query(`
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'appointments_status_check') THEN
+                ALTER TABLE appointments DROP CONSTRAINT appointments_status_check;
+            END IF;
+            ALTER TABLE appointments ADD CONSTRAINT appointments_status_check 
+                CHECK (status IN ('scheduled', 'confirmed', 'cancelled', 'completed', 'no_show', 'waiting', 'calling', 'in_progress'));
+        END $$;
+    `);
 
     await pool.query(`
         CREATE TABLE IF NOT EXISTS appointment_financial_items (
@@ -442,6 +460,27 @@ async function ensureLegacyTables() {
         CREATE INDEX IF NOT EXISTS idx_appointment_financial_items_appointment_id ON appointment_financial_items (appointment_id);
         CREATE INDEX IF NOT EXISTS idx_appointment_financial_items_professional_id ON appointment_financial_items (professional_id);
         CREATE INDEX IF NOT EXISTS idx_appointment_financial_items_item_type ON appointment_financial_items (item_type);
+    `);
+
+    // Fila 'Tanto faz' (persistente, rounds): meta + assignments
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS tanto_faz_meta (
+            id INT PRIMARY KEY DEFAULT 1,
+            current_round BIGINT NOT NULL DEFAULT 1
+        );
+
+        INSERT INTO tanto_faz_meta (id, current_round) VALUES (1, 1) ON CONFLICT DO NOTHING;
+
+        CREATE TABLE IF NOT EXISTS tanto_faz_assignments (
+            id SERIAL PRIMARY KEY,
+            round BIGINT NOT NULL,
+            professional_id VARCHAR(50) NOT NULL REFERENCES professionals(id) ON DELETE CASCADE,
+            company_id VARCHAR(50),
+            assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_tanto_faz_assignments_round ON tanto_faz_assignments (round);
+        CREATE INDEX IF NOT EXISTS idx_tanto_faz_assignments_professional ON tanto_faz_assignments (professional_id);
     `);
 
     // Garante colunas na tabela products
@@ -987,27 +1026,49 @@ app.patch('/api/appointments/:id/status', validateBody(appointmentStatusSchema),
     const { id } = req.params;
     const { status } = req.body;
 
-    const VALID_STATUSES = ['scheduled', 'confirmed', 'cancelled', 'completed', 'no_show'];
+    const VALID_STATUSES = ['scheduled', 'confirmed', 'cancelled', 'completed', 'no_show', 'waiting', 'calling', 'in_progress'];
     if (!VALID_STATUSES.includes(status)) {
         return res.status(400).json({ error: 'Invalid status' });
     }
 
     if (status !== 'completed') {
+        const client = await pool.connect();
         try {
-            const result = await pool.query(
-                'UPDATE appointments SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING *',
-                [status, id]
-            );
+            await client.query('BEGIN');
+
+            // Exclui lançamentos financeiros de comissão se sair de completed (evita registros órfãos)
+            await client.query('DELETE FROM appointment_financial_items WHERE appointment_id = $1', [id]);
+
+            // Atualiza carimbos de tempo conforme o status operacional
+            let query = 'UPDATE appointments SET status = $1, updated_at = CURRENT_TIMESTAMP';
+            const params = [status, id];
+
+            if (status === 'waiting') {
+                query += `, arrived_at = CURRENT_TIMESTAMP`;
+            } else if (status === 'in_progress') {
+                query += `, started_at = CURRENT_TIMESTAMP`;
+            } else if (status === 'cancelled' || status === 'no_show') {
+                query += `, finished_at = CURRENT_TIMESTAMP`;
+            }
+
+            query += ' WHERE id = $2 RETURNING *';
+
+            const result = await client.query(query, params);
 
             if (result.rowCount === 0) {
+                await client.query('ROLLBACK');
                 return res.status(404).json({ error: 'Appointment not found' });
             }
 
+            await client.query('COMMIT');
             const appointment = await fetchAppointmentWithFinancials(pool, id);
             return res.json(appointment);
         } catch (err) {
+            await client.query('ROLLBACK');
             console.error('[DATABASE ERROR]', err.message);
             return res.status(500).json({ error: 'Failed to update appointment status' });
+        } finally {
+            client.release();
         }
     }
 
@@ -1136,6 +1197,168 @@ app.post('/api/users', validateBody(userCreateSchema), async (req, res) => {
     }
 });
 
+// Create appointment from frontend (supports professional_preference: 'any')
+app.post('/api/appointments', async (req, res) => {
+    const payload = req.body || {};
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+
+        let {
+            phone_id, customer_name, customer_phone, customer_email,
+            service_id, service_name, professional_id, professional_name,
+            appointment_date, appointment_time, end_time, duration_min,
+            source = 'web', notes = {}, price, items, total_price, company_id, professional_preference
+        } = payload;
+
+        // Normalize optional fields
+        price = price || 0;
+        items = items || [];
+        total_price = total_price || price;
+
+        // If preference set to any or professional_id is falsy, select next professional from queue
+        if (!professional_id && professional_preference === 'any') {
+            const { selectNextProfessional } = require('./services/queueService');
+            const chosen = await selectNextProfessional(client, company_id, appointment_date);
+            if (chosen) {
+                professional_id = chosen.id;
+                professional_name = chosen.name;
+            }
+        }
+
+        const pref = professional_preference || (professional_id ? 'explicit' : 'any');
+        const orig = payload.origin || source || 'web';
+
+        const insertRes = await client.query(
+            `INSERT INTO appointments (
+                phone_id, customer_name, customer_phone, customer_email,
+                service_id, service_name, professional_id, professional_name,
+                appointment_date, appointment_time, end_time, duration_min, source, notes,
+                price, items, total_price, origin, professional_preference, created_at, updated_at
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) RETURNING *`,
+            [phone_id, customer_name, customer_phone, customer_email, service_id, service_name, professional_id, professional_name, appointment_date, appointment_time, end_time, duration_min, source, JSON.stringify(notes || {}), price, JSON.stringify(items || []), total_price, orig, pref]
+        );
+
+        await client.query('COMMIT');
+        return res.status(201).json(insertRes.rows[0]);
+    } catch (err) {
+        await client.query('ROLLBACK');
+        console.error('[API] Failed to create appointment', err.message);
+        return res.status(500).json({ error: 'Failed to create appointment' });
+    } finally {
+        client.release();
+    }
+});
+
+// GET active/today's queue ordered chronologically
+app.get('/api/attendance-queue/today', async (req, res) => {
+    try {
+        const todayStr = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD local format
+        const result = await pool.query(
+            `SELECT a.*, p.name as professional_name 
+             FROM appointments a 
+             LEFT JOIN professionals p ON a.professional_id = p.id
+             WHERE a.appointment_date = $1 AND a.status IN ('scheduled', 'confirmed', 'waiting', 'calling', 'in_progress')
+             ORDER BY a.appointment_time ASC`,
+            [todayStr]
+        );
+        res.json(result.rows);
+    } catch (err) {
+        console.error('[API] Failed to fetch today queue', err.message);
+        res.status(500).json({ error: 'Failed to fetch today queue' });
+    }
+});
+
+// POST walk-in customer into operational queue
+app.post('/api/attendance-queue/walk-in', async (req, res) => {
+    const payload = req.body || {};
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+
+        let {
+            customer_name, customer_phone, service_id, professional_id, notes = {}, company_id
+        } = payload;
+
+        if (!customer_name || typeof customer_name !== 'string' || !customer_name.trim()) {
+            return res.status(400).json({ error: 'Customer name is required' });
+        }
+        if (!service_id) {
+            return res.status(400).json({ error: 'Service ID is required' });
+        }
+        const uuidV4LikeRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+        if (typeof service_id !== 'string' || !uuidV4LikeRegex.test(service_id)) {
+            return res.status(400).json({ error: 'Invalid service_id. UUID expected' });
+        }
+
+        const serviceRes = await client.query('SELECT name, price, duration_min FROM services WHERE id = $1', [service_id]);
+        if (serviceRes.rowCount === 0) {
+            return res.status(400).json({ error: 'Service not found' });
+        }
+        const service = serviceRes.rows[0];
+
+        let professional_preference = 'explicit';
+        let professional_name = null;
+
+        if (!professional_id || professional_id === 'any') {
+            professional_preference = 'any';
+            professional_id = null;
+            const { selectNextProfessional } = require('./services/queueService');
+            const todayStr = new Date().toLocaleDateString('en-CA');
+            const chosen = await selectNextProfessional(client, company_id, todayStr);
+            if (chosen) {
+                professional_id = chosen.id;
+                professional_name = chosen.name;
+            } else {
+                return res.status(400).json({ error: 'No active professionals available to assign' });
+            }
+        } else {
+            if (typeof professional_id !== 'string') {
+                return res.status(400).json({ error: 'Invalid professional_id' });
+            }
+            const profRes = await client.query('SELECT name FROM professionals WHERE id = $1', [professional_id]);
+            if (profRes.rowCount > 0) {
+                professional_name = profRes.rows[0].name;
+            } else {
+                return res.status(400).json({ error: 'Professional not found' });
+            }
+        }
+
+        const now = new Date();
+        const arrived_at = now;
+        const appointment_date = now.toLocaleDateString('en-CA');
+        const appointment_time = now.toTimeString().split(' ')[0];
+        
+        const duration_min = service.duration_min || 30;
+        const endTimeDate = new Date(now.getTime() + duration_min * 60000);
+        const end_time = endTimeDate.toTimeString().split(' ')[0];
+
+        const insertRes = await client.query(
+            `INSERT INTO appointments (
+                phone_id, customer_name, customer_phone, customer_email,
+                service_id, service_name, professional_id, professional_name,
+                appointment_date, appointment_time, end_time, duration_min, source, origin, notes,
+                price, items, total_price, status, arrived_at, professional_preference, created_at, updated_at
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) RETURNING *`,
+            [
+                'walk_in_phone', customer_name.trim(), customer_phone || null, null,
+                String(service_id), service.name, professional_id, professional_name,
+                appointment_date, appointment_time, end_time, duration_min, 'walk_in', 'walk_in', JSON.stringify(notes || {}),
+                service.price || 0, JSON.stringify([]), service.price || 0, 'waiting', arrived_at, professional_preference
+            ]
+        );
+
+        await client.query('COMMIT');
+        return res.status(201).json(insertRes.rows[0]);
+    } catch (err) {
+        await client.query('ROLLBACK');
+        console.error('[API] Failed to create walk-in appointment', err.message);
+        return res.status(500).json({ error: 'Failed to create walk-in appointment: ' + err.message });
+    } finally {
+        client.release();
+    }
+});
+
 app.put('/api/users/:id', validateBody(userUpdateSchema), async (req, res) => {
     const { name, email, role, active, professional_id, cargo } = req.body;
     try {
@@ -1204,6 +1427,19 @@ app.patch('/api/users/:id/password', validateBody(passwordUpdateSchema), async (
     }
 });
 
+async function deleteOrSoftDeleteProfessional(clientOrPool, professionalId) {
+    const apptCheck = await clientOrPool.query('SELECT 1 FROM appointments WHERE professional_id = $1 LIMIT 1', [professionalId]);
+    const finCheck = await clientOrPool.query('SELECT 1 FROM appointment_financial_items WHERE professional_id = $1 LIMIT 1', [professionalId]);
+    
+    if (apptCheck.rowCount > 0 || finCheck.rowCount > 0) {
+        await clientOrPool.query('UPDATE professionals SET active = false, updated_at = CURRENT_TIMESTAMP WHERE id = $1', [professionalId]);
+        return { softDeleted: true };
+    } else {
+        const result = await clientOrPool.query('DELETE FROM professionals WHERE id = $1', [professionalId]);
+        return { softDeleted: false, deletedCount: result.rowCount };
+    }
+}
+
 app.delete('/api/users/:id', async (req, res) => {
     const { id } = req.params;
     try {
@@ -1224,9 +1460,9 @@ app.delete('/api/users/:id', async (req, res) => {
 
         await pool.query('DELETE FROM users WHERE id = $1', [id]);
         
-        // Excluir também a ficha do profissional órfão
+        // Excluir também a ficha do profissional órfão (ou inativar se tiver histórico)
         if (professionalId) {
-            await pool.query('DELETE FROM professionals WHERE id = $1', [professionalId]);
+            await deleteOrSoftDeleteProfessional(pool, professionalId);
         }
 
         res.json({ success: true });
@@ -1247,12 +1483,39 @@ app.get('/api/professionals', async (req, res) => {
     }
 });
 
+app.get('/api/professionals/queue-status', async (req, res) => {
+    try {
+        const companyId = req.query.company_id || null;
+        const metaRes = await pool.query('SELECT current_round FROM tanto_faz_meta WHERE id = 1');
+        const currentRound = metaRes.rowCount > 0 ? Number(metaRes.rows[0].current_round) : 1;
+
+        // Active professionals for the company (or all)
+        const profsRes = companyId
+            ? await pool.query('SELECT id, name FROM professionals WHERE active = true AND company_id = $1 ORDER BY name ASC', [companyId])
+            : await pool.query('SELECT id, name FROM professionals WHERE active = true ORDER BY name ASC');
+
+        const activeProfIds = profsRes.rows.map(r => r.id);
+
+        const assignedRes = await pool.query('SELECT professional_id FROM tanto_faz_assignments WHERE round = $1', [currentRound]);
+        const assigned = assignedRes.rows.map(r => r.professional_id);
+
+        const ja_recebeu = profsRes.rows.filter(p => assigned.includes(p.id));
+        const aguardando = profsRes.rows.filter(p => !assigned.includes(p.id));
+        const da_vez = aguardando.length > 0 ? aguardando[0] : null;
+
+        res.json({ current_round: currentRound, da_vez, ja_recebeu, aguardando });
+    } catch (err) {
+        console.error('[QUEUE] Failed to fetch queue status', err.message);
+        res.status(500).json({ error: 'Failed to fetch queue status' });
+    }
+});
+
 app.post('/api/professionals', validateBody(professionalSchema.required({ id: true })), async (req, res) => {
-    const { id, name, role, specialties, active, working_hours, metadata } = req.body;
+    const { id, name, role, specialties, active, working_hours, metadata, default_service_commission_percent, default_product_commission_percent } = req.body;
     try {
         const contact = normalizeProfessionalContactInput(req.body);
         const result = await pool.query(
-            'INSERT INTO professionals (id, name, role, phone, whatsapp_number, notify_new_appointments, specialties, active, working_hours, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *',
+            'INSERT INTO professionals (id, name, role, phone, whatsapp_number, notify_new_appointments, specialties, active, working_hours, default_service_commission_percent, default_product_commission_percent, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *',
             [
                 id,
                 name,
@@ -1263,6 +1526,8 @@ app.post('/api/professionals', validateBody(professionalSchema.required({ id: tr
                 JSON.stringify(specialties || []),
                 active !== false,
                 JSON.stringify(working_hours || {}),
+                default_service_commission_percent,
+                default_product_commission_percent,
                 JSON.stringify(metadata || {}),
             ]
         );
@@ -1274,11 +1539,11 @@ app.post('/api/professionals', validateBody(professionalSchema.required({ id: tr
 });
 
 app.put('/api/professionals/:id', validateBody(professionalSchema.omit({ id: true })), async (req, res) => {
-    const { name, role, specialties, active, working_hours, metadata } = req.body;
+    const { name, role, specialties, active, working_hours, metadata, default_service_commission_percent, default_product_commission_percent } = req.body;
     try {
         const contact = normalizeProfessionalContactInput(req.body);
         const result = await pool.query(
-            'UPDATE professionals SET name = $1, role = $2, phone = $3, whatsapp_number = $4, notify_new_appointments = $5, specialties = $6, active = $7, working_hours = $8, metadata = $9, updated_at = CURRENT_TIMESTAMP WHERE id = $10 RETURNING *',
+            'UPDATE professionals SET name = $1, role = $2, phone = $3, whatsapp_number = $4, notify_new_appointments = $5, specialties = $6, active = $7, working_hours = $8, default_service_commission_percent = $9, default_product_commission_percent = $10, metadata = $11, updated_at = CURRENT_TIMESTAMP WHERE id = $12 RETURNING *',
             [
                 name,
                 role,
@@ -1288,6 +1553,8 @@ app.put('/api/professionals/:id', validateBody(professionalSchema.omit({ id: tru
                 JSON.stringify(specialties || []),
                 active,
                 JSON.stringify(working_hours || {}),
+                default_service_commission_percent,
+                default_product_commission_percent,
                 JSON.stringify(metadata || {}),
                 req.params.id,
             ]
@@ -1302,9 +1569,12 @@ app.put('/api/professionals/:id', validateBody(professionalSchema.omit({ id: tru
 
 app.delete('/api/professionals/:id', async (req, res) => {
     try {
-        const result = await pool.query('DELETE FROM professionals WHERE id = $1', [req.params.id]);
-        if (result.rowCount === 0) return res.status(404).json({ error: 'Professional not found' });
-        res.json({ success: true });
+        const existCheck = await pool.query('SELECT 1 FROM professionals WHERE id = $1', [req.params.id]);
+        if (existCheck.rowCount === 0) {
+            return res.status(404).json({ error: 'Professional not found' });
+        }
+        const result = await deleteOrSoftDeleteProfessional(pool, req.params.id);
+        res.json({ success: true, softDeleted: result.softDeleted });
     } catch (err) {
         console.error(err);
         res.status(500).json({ error: 'Failed to delete professional' });
@@ -1327,11 +1597,11 @@ app.get('/api/services', async (req, res) => {
 });
 
 app.post('/api/services', validateBody(serviceSchema), async (req, res) => {
-    const { name, description, price, duration_min, category, active, metadata } = req.body;
+    const { name, description, price, duration_min, category, active, metadata, commission_percent } = req.body;
     try {
         const result = await pool.query(
-            'INSERT INTO services (name, description, price, duration_min, category, active, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *',
-            [name, description, price || 0, duration_min || 30, category || 'serviço', active !== false, JSON.stringify(metadata || {})]
+            'INSERT INTO services (name, description, price, duration_min, category, active, commission_percent, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *',
+            [name, description, price || 0, duration_min || 30, category || 'serviço', active !== false, commission_percent, JSON.stringify(metadata || {})]
         );
         res.status(201).json(result.rows[0]);
     } catch (err) {
@@ -1341,11 +1611,11 @@ app.post('/api/services', validateBody(serviceSchema), async (req, res) => {
 });
 
 app.put('/api/services/:id', validateBody(serviceSchema), async (req, res) => {
-    const { name, description, price, duration_min, category, active, metadata } = req.body;
+    const { name, description, price, duration_min, category, active, metadata, commission_percent } = req.body;
     try {
         const result = await pool.query(
-            'UPDATE services SET name = $1, description = $2, price = $3, duration_min = $4, category = $5, active = $6, metadata = $7, updated_at = CURRENT_TIMESTAMP WHERE id = $8 RETURNING *',
-            [name, description, price, duration_min, category, active, JSON.stringify(metadata || {}), req.params.id]
+            'UPDATE services SET name = $1, description = $2, price = $3, duration_min = $4, category = $5, active = $6, commission_percent = $7, metadata = $8, updated_at = CURRENT_TIMESTAMP WHERE id = $9 RETURNING *',
+            [name, description, price, duration_min, category, active, commission_percent, JSON.stringify(metadata || {}), req.params.id]
         );
         if (result.rowCount === 0) return res.status(404).json({ error: 'Service not found' });
         res.json(result.rows[0]);
@@ -1377,13 +1647,13 @@ app.get('/api/products', async (req, res) => {
 });
 
 app.post('/api/products', validateBody(productSchema), async (req, res) => {
-    const { name, description, selling_price, price, stock_quantity, stock, show_in_bot, active, metadata } = req.body;
+    const { name, description, selling_price, price, stock_quantity, stock, commission_percent, show_in_bot, active, metadata } = req.body;
     try {
         const finalPrice = selling_price !== undefined ? selling_price : (price || 0);
         const finalStock = stock_quantity !== undefined ? stock_quantity : (stock || 0);
         const result = await pool.query(
-            'INSERT INTO products (name, description, selling_price, stock_quantity, show_in_bot, active, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *, selling_price as price, stock_quantity as stock',
-            [name, description, finalPrice, finalStock, show_in_bot || false, active !== false, JSON.stringify(metadata || {})]
+            'INSERT INTO products (name, description, selling_price, stock_quantity, commission_percent, show_in_bot, active, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *, selling_price as price, stock_quantity as stock',
+            [name, description, finalPrice, finalStock, commission_percent, show_in_bot || false, active !== false, JSON.stringify(metadata || {})]
         );
         res.status(201).json(result.rows[0]);
     } catch (err) {
@@ -1393,13 +1663,13 @@ app.post('/api/products', validateBody(productSchema), async (req, res) => {
 
 app.put('/api/products/:id', validateBody(productSchema), async (req, res) => {
     const { id } = req.params;
-    const { name, description, selling_price, price, stock_quantity, stock, show_in_bot, active, metadata } = req.body;
+    const { name, description, selling_price, price, stock_quantity, stock, commission_percent, show_in_bot, active, metadata } = req.body;
     try {
         const finalPrice = selling_price !== undefined ? selling_price : price;
         const finalStock = stock_quantity !== undefined ? stock_quantity : stock;
         const result = await pool.query(
-            'UPDATE products SET name = $1, description = $2, selling_price = $3, stock_quantity = $4, show_in_bot = $5, active = $6, metadata = $7, updated_at = CURRENT_TIMESTAMP WHERE id = $8 RETURNING *, selling_price as price, stock_quantity as stock',
-            [name, description, finalPrice, finalStock, show_in_bot, active, JSON.stringify(metadata), id]
+            'UPDATE products SET name = $1, description = $2, selling_price = $3, stock_quantity = $4, commission_percent = $5, show_in_bot = $6, active = $7, metadata = $8, updated_at = CURRENT_TIMESTAMP WHERE id = $9 RETURNING *, selling_price as price, stock_quantity as stock',
+            [name, description, finalPrice, finalStock, commission_percent, show_in_bot, active, JSON.stringify(metadata), id]
         );
         if (result.rows.length === 0) return res.status(404).json({ error: 'Product not found.' });
         res.json(result.rows[0]);

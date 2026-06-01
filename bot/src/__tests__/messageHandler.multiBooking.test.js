@@ -1,0 +1,177 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const db = require('../services/DatabaseService');
+const MessageHandler = require('../handlers/messageHandler');
+
+function buildHandler() {
+  const loader = { loadAll: async () => ({}) };
+  const configs = {
+    company: { empresa: { nome: 'WataBot' } },
+    menu: { principal: [{ id: 1, titulo: 'Agendar' }, { id: 2, titulo: 'Serviços' }] },
+    messages: { greetings: { boas_vindas: 'Olá!' } }
+  };
+  const handler = new MessageHandler(loader, configs);
+  handler._delay = async () => {};
+  handler._responderConversacional = () => null;
+  handler._tryAI = async () => null;
+  handler._notifyDashboard = async () => {};
+  return handler;
+}
+
+test('after booking confirmation asks if wants to book for someone else', async () => {
+  const handler = buildHandler();
+  const estado = {
+    nome: 'Oslo',
+    etapa: 'menu',
+    fluxo_atual: 'agendamento',
+    contexto: {
+      booking: {
+        serviceId: 'svc-1',
+        serviceName: 'Corte',
+        professionalId: 'davi',
+        professionalName: 'Davi',
+        date: '2026-06-01',
+        time: '10:00',
+        slot: { start: '10:00', professionalId: 'davi' },
+        bookingFor: null
+      }
+    }
+  };
+  handler._getServicesList = () => [{ id: 'svc-1', name: 'Corte', duration_min: 30, price: 60 }];
+  handler.availabilityService.getAvailableTimes = async () => [{ start: '10:00', professionalId: 'davi', professionalName: 'Davi', date: '2026-06-01' }];
+  const originalGetCustomer = db.getCustomer;
+  db.getCustomer = async () => ({ phone_id: 'u1', name: 'Oslo' });
+  const calls = [];
+  handler.bookingService.createBooking = async (payload) => { calls.push(payload); };
+  const sent = [];
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  try {
+    await handler._processBookingFlow({}, { from: 'u1' }, estado, '1');
+  } finally {
+    db.getCustomer = originalGetCustomer;
+  }
+
+  assert.equal(calls.length, 1);
+  assert.equal(estado.etapa, 'ask_more_booking');
+  assert.match(sent[0], /Quer marcar mais alguém\?/);
+});
+
+test('ask_more_booking option 2 ends normally', async () => {
+  const handler = buildHandler();
+  const estado = { nome: 'Oslo', etapa: 'ask_more_booking', contexto: {} };
+  const sent = [];
+  handler.carregarEstado = async () => estado;
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  await handler._processInternal({ from: 'u1', body: '2' }, {});
+  assert.equal(estado.etapa, 'menu');
+  assert.match(sent[0], /Seu horário está confirmado/);
+});
+
+test('ask_more_booking option 1 asks dependent name', async () => {
+  const handler = buildHandler();
+  const estado = { nome: 'Oslo', etapa: 'ask_more_booking', contexto: {} };
+  const sent = [];
+  handler.carregarEstado = async () => estado;
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  await handler._processInternal({ from: 'u1', body: '1' }, {});
+  assert.equal(estado.etapa, 'child_name_input');
+  assert.match(sent[0], /Qual o nome da pessoa/);
+});
+
+test('child_name_input starts booking_for_someone_else and keeps principal data', async () => {
+  const handler = buildHandler();
+  const estado = { nome: 'Oslo', etapa: 'child_name_input', contexto: {} };
+  let started = false;
+  handler.carregarEstado = async () => estado;
+  handler._startBookingFlow = async () => { started = true; };
+  handler._send = async () => {};
+
+  await handler._processInternal({ from: 'u1', body: 'meu filho miguel' }, {});
+  assert.equal(started, true);
+  assert.equal(estado.etapa, 'booking_for_someone_else');
+  assert.equal(estado.nome, 'Oslo');
+  assert.equal(estado.contexto.pending_booking_for.name, 'Miguel');
+  assert.equal(estado.contexto.pending_booking_for.relation_hint, 'filho');
+});
+
+test('menu and cancelar work during multi-booking states', async () => {
+  const handler = buildHandler();
+  const sent = [];
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  const estadoMenu = { nome: 'Oslo', etapa: 'child_name_input', contexto: {} };
+  handler.carregarEstado = async () => estadoMenu;
+  handler._enviarMenu = async () => { sent.push('MENU'); };
+  await handler._processInternal({ from: 'u1', body: 'menu' }, {});
+  assert.equal(sent.includes('MENU'), true);
+
+  const estadoCancel = { nome: 'Oslo', etapa: 'ask_more_booking', fluxo_atual: 'agendamento', contexto: {} };
+  handler.carregarEstado = async () => estadoCancel;
+  await handler._processInternal({ from: 'u1', body: 'cancelar' }, {});
+  assert.equal(estadoCancel.etapa, 'menu');
+  assert.equal(estadoCancel.fluxo_atual, null);
+});
+
+test('two sequential bookings keep phone_id and set dependent notes on second booking', async () => {
+  const handler = buildHandler();
+  const created = [];
+  handler.bookingService.createBooking = async (payload) => { created.push(payload); };
+  handler._send = async () => {};
+  handler._getServicesList = () => [{ id: 'svc-1', name: 'Corte', duration_min: 30, price: 60 }];
+  handler.availabilityService.getAvailableTimes = async () => [{ start: '10:00', professionalId: 'davi', professionalName: 'Davi', date: '2026-06-01' }];
+  const originalGetCustomer = db.getCustomer;
+  db.getCustomer = async () => ({ phone_id: 'u1', name: 'Oslo' });
+
+  try {
+    const estado1 = {
+      nome: 'Oslo',
+      etapa: 'menu',
+      fluxo_atual: 'agendamento',
+      contexto: {
+        booking: {
+          serviceId: 'svc-1',
+          serviceName: 'Corte',
+          professionalId: 'davi',
+          professionalName: 'Davi',
+          date: '2026-06-01',
+          time: '10:00',
+          slot: { start: '10:00', professionalId: 'davi' },
+          bookingFor: null
+        }
+      }
+    };
+    await handler._processBookingFlow({}, { from: '5511999990000@c.us' }, estado1, '1');
+
+    const estado2 = {
+      nome: 'Oslo',
+      etapa: 'menu',
+      fluxo_atual: 'agendamento',
+      contexto: {
+        booking: {
+          serviceId: 'svc-1',
+          serviceName: 'Corte',
+          professionalId: 'davi',
+          professionalName: 'Davi',
+          date: '2026-06-01',
+          time: '10:00',
+          slot: { start: '10:00', professionalId: 'davi' },
+          bookingFor: { name: 'Miguel', relation_hint: 'dependente' }
+        }
+      }
+    };
+    await handler._processBookingFlow({}, { from: '5511999990000@c.us' }, estado2, '1');
+  } finally {
+    db.getCustomer = originalGetCustomer;
+  }
+
+  assert.equal(created.length, 2);
+  assert.equal(created[0].userId, '5511999990000@c.us');
+  assert.equal(created[0].bookingFor, null);
+  assert.equal(created[1].userId, '5511999990000@c.us');
+  assert.equal(created[1].bookingFor.name, 'Miguel');
+  assert.equal(created[1].bookingFor.relation_hint, 'dependente');
+});

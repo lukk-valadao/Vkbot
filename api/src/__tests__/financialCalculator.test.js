@@ -237,3 +237,57 @@ test('calculateAppointmentFinancials rejects commission_percent below 0', () => 
     }
   );
 });
+
+test('calculateAppointmentFinancials accepts commission_percent = 0 (no commission)', () => {
+  const result = calculateAppointmentFinancials([
+    {
+      item_type: 'service',
+      item_id: 'svc_zero',
+      description: 'Teste zero',
+      quantity: 1,
+      unit_price: 100.0,
+      commission_percent: 0,
+    },
+    {
+      item_type: 'product',
+      item_id: 'prd_zero',
+      description: 'Produto zero',
+      quantity: 2,
+      unit_price: 25.0,
+      commission_percent: 0,
+    },
+  ]);
+
+  assert.equal(result.items[0].commission_percent, 0.0);
+  assert.equal(result.items[0].commission_amount, 0.0);
+  assert.equal(result.items[1].commission_percent, 0.0);
+  assert.equal(result.items[1].commission_amount, 0.0);
+  assert.equal(result.total_commission_amount, 0.0);
+});
+
+test('calculateAppointmentFinancials accepts commission_percent = 100 (full commission)', () => {
+  const result = calculateAppointmentFinancials([
+    {
+      item_type: 'service',
+      item_id: 'svc_full',
+      description: 'Teste full',
+      quantity: 1,
+      unit_price: 80.0,
+      commission_percent: 100,
+    },
+    {
+      item_type: 'product',
+      item_id: 'prd_full',
+      description: 'Produto full',
+      quantity: 1,
+      unit_price: 20.0,
+      commission_percent: 100,
+    },
+  ]);
+
+  assert.equal(result.items[0].commission_percent, 100.0);
+  assert.equal(result.items[0].commission_amount, 80.0);
+  assert.equal(result.items[1].commission_percent, 100.0);
+  assert.equal(result.items[1].commission_amount, 20.0);
+  assert.equal(result.total_commission_amount, 100.0);
+});
