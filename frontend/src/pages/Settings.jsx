@@ -975,6 +975,7 @@ export default function Settings() {
   // === ESTADOS E HOOKS PARA QR CODE AMPLIADO ===
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [timeSinceLastUpdate, setTimeSinceLastUpdate] = useState(0);
+  const [lastQrSeenAt, setLastQrSeenAt] = useState(null);
 
   const openModal = useCallback(() => setIsModalOpen(true), []);
   const closeModal = useCallback(() => setIsModalOpen(false), []);
@@ -1001,6 +1002,12 @@ export default function Settings() {
   }, [botStatus?.last_update, botStatus?.status]);
 
   useEffect(() => {
+    if (botStatus?.status === 'waiting_qr' && botStatus?.qr_code) {
+      setLastQrSeenAt(Date.now());
+    }
+  }, [botStatus?.status, botStatus?.qr_code]);
+
+  useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         closeModal();
@@ -1014,7 +1021,9 @@ export default function Settings() {
     };
   }, [isModalOpen, closeModal]);
 
-  const isQrExpired = botStatus?.status === 'waiting_qr' && timeSinceLastUpdate > 60;
+  // Frontend should expire by "last QR seen" instead of backend timestamp to avoid false expiration.
+  const qrAgeSeconds = lastQrSeenAt ? Math.floor((Date.now() - lastQrSeenAt) / 1000) : 0;
+  const isQrExpired = botStatus?.status === 'waiting_qr' && qrAgeSeconds > 120;
 
   // Busca configurações do bot
   const fetchSettings = useCallback(() => {
