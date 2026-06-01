@@ -27,7 +27,17 @@ const client = new Client({
   authStrategy: new LocalAuth({ dataPath: ".wwebjs_auth" }),
   puppeteer: {
     headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"]
+    protocolTimeout: 180000,
+    args: [
+      "--no-sandbox",
+      "--disable-setuid-sandbox",
+      "--disable-dev-shm-usage",
+      "--disable-gpu",
+      "--no-zygote",
+      "--disable-background-networking",
+      "--disable-background-timer-throttling",
+      "--disable-renderer-backgrounding"
+    ]
   },
 });
 
@@ -68,6 +78,12 @@ client.on("ready", async () => {
 client.on("disconnected", async () => {
     console.log("❌ Bot desconectado!");
     await db.updateBotStatus('offline');
+    setTimeout(() => {
+      console.log("🔁 Tentando reconectar bot após desconexão...");
+      client.initialize().catch(err => {
+        console.error('❌ Falha na tentativa de reconexão:', err);
+      });
+    }, 5000);
 });
 
 // === INICIALIZAÇÃO ===
@@ -97,6 +113,12 @@ client.on("disconnected", async () => {
   console.log('🔌 Conectando ao WhatsApp (isso pode demorar)...');
   client.initialize().catch(err => {
     console.error('❌ Erro na inicialização do cliente:', err);
+    setTimeout(() => {
+      console.log("🔁 Tentando inicializar novamente após erro...");
+      client.initialize().catch(retryErr => {
+        console.error('❌ Erro na reinicialização do cliente:', retryErr);
+      });
+    }, 8000);
   });
   console.log('⌛ Aguardando eventos do WhatsApp...');
 })();
