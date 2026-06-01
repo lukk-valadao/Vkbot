@@ -1250,17 +1250,37 @@ app.post('/api/appointments', async (req, res) => {
     }
 });
 
+function getSaoPauloToday() {
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Sao_Paulo',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).format(new Date());
+}
+
+function isValidDateParam(value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const parsed = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 // GET active/today's queue ordered chronologically
 app.get('/api/attendance-queue/today', async (req, res) => {
     try {
-        const todayStr = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD local format
+        const requestedDate = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+        if (requestedDate && !isValidDateParam(requestedDate)) {
+            return res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD.' });
+        }
+
+        const targetDate = requestedDate || getSaoPauloToday();
         const result = await pool.query(
             `SELECT a.*, p.name as professional_name 
              FROM appointments a 
              LEFT JOIN professionals p ON a.professional_id = p.id
              WHERE a.appointment_date = $1 AND a.status IN ('scheduled', 'confirmed', 'waiting', 'calling', 'in_progress')
              ORDER BY a.appointment_time ASC`,
-            [todayStr]
+            [targetDate]
         );
         res.json(result.rows);
     } catch (err) {

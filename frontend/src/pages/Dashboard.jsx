@@ -23,15 +23,20 @@ import { getProfessionalColor, getProfessionalColorLegend } from '../utils/color
 const appointmentStatusMeta = {
   scheduled: { label: 'Agendado', tone: 'bg-sky-500/10 text-sky-300 border-sky-500/20' },
   confirmed: { label: 'Confirmado', tone: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' },
+  waiting: { label: 'Aguardando', tone: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
+  calling: { label: 'Chamando', tone: 'bg-orange-500/10 text-orange-300 border-orange-500/20' },
+  checked_in: { label: 'Check-in', tone: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20' },
+  in_progress: { label: 'Em andamento', tone: 'bg-indigo-500/10 text-indigo-300 border-indigo-500/20' },
   cancelled: { label: 'Cancelado', tone: 'bg-rose-500/10 text-rose-300 border-rose-500/20' },
   completed: { label: 'Concluído', tone: 'bg-violet-500/10 text-violet-300 border-violet-500/20' },
   no_show: { label: 'Faltou', tone: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
 };
 
 const appointmentColumns = [
-  { key: 'scheduled', title: 'Agendados' },
-  { key: 'confirmed', title: 'Confirmados' },
-  { key: 'completed', title: 'Concluídos' },
+  { key: 'scheduled', title: 'Agendados', statuses: ['scheduled'] },
+  { key: 'confirmed', title: 'Confirmados', statuses: ['confirmed'] },
+  { key: 'attendance', title: 'Em atendimento', statuses: ['waiting', 'calling', 'checked_in', 'in_progress'] },
+  { key: 'completed', title: 'Concluídos', statuses: ['completed'] },
 ];
 
 const messageStatusMeta = {
@@ -192,10 +197,18 @@ function LeadCard({ lead }) {
 }
 
 function AppointmentKanban({ appointments }) {
+  const knownStatuses = appointmentColumns.flatMap(column => column.statuses);
+  const unmappedAppointments = appointments.filter(item => !knownStatuses.includes(item.status));
+  const columns = unmappedAppointments.length
+    ? [...appointmentColumns, { key: 'unmapped', title: 'Sem coluna', statuses: [] }]
+    : appointmentColumns;
+
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-      {appointmentColumns.map(column => {
-        const items = appointments.filter(item => item.status === column.key);
+    <div className="grid grid-cols-1 xl:grid-cols-4 gap-4">
+      {columns.map(column => {
+        const items = column.key === 'unmapped'
+          ? unmappedAppointments
+          : appointments.filter(item => column.statuses.includes(item.status));
         return (
           <section key={column.key} className="border border-[#262626] rounded-xl bg-black/20 p-4">
             <div className="flex items-center justify-between mb-4">
