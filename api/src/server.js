@@ -1494,14 +1494,36 @@ app.get('/api/professionals/queue-status', async (req, res) => {
             ? await pool.query('SELECT id, name FROM professionals WHERE active = true AND company_id = $1 ORDER BY name ASC', [companyId])
             : await pool.query('SELECT id, name FROM professionals WHERE active = true ORDER BY name ASC');
 
-        const activeProfIds = profsRes.rows.map(r => r.id);
+        const assignedRes = companyId
+            ? await pool.query('SELECT professional_id FROM tanto_faz_assignments WHERE round = $1 AND company_id = $2', [currentRound, companyId])
+            : await pool.query('SELECT professional_id FROM tanto_faz_assignments WHERE round = $1 AND company_id IS NULL', [currentRound]);
+        const assigned = new Set(assignedRes.rows.map(r => r.professional_id));
 
-        const assignedRes = await pool.query('SELECT professional_id FROM tanto_faz_assignments WHERE round = $1', [currentRound]);
-        const assigned = assignedRes.rows.map(r => r.professional_id);
+        // Snapshot operational for "today queue" to avoid stale display when explicit assignments occur.
+        const todayStr = new Date().toLocaleDateString('en-CA');
+        const loadRes = await pool.query(
+            `SELECT professional_id, COUNT(*)::int AS count
+             FROM appointments
+             WHERE appointment_date = $1
+               AND professional_id IS NOT NULL
+               AND status IN ('waiting', 'calling', 'in_progress', 'completed')
+             GROUP BY professional_id`,
+            [todayStr]
+        );
+        const loadMap = new Map(loadRes.rows.map(r => [r.professional_id, r.count]));
 
-        const ja_recebeu = profsRes.rows.filter(p => assigned.includes(p.id));
-        const aguardando = profsRes.rows.filter(p => !assigned.includes(p.id));
-        const da_vez = aguardando.length > 0 ? aguardando[0] : null;
+        const withLoad = profsRes.rows.map(p => ({ ...p, load: loadMap.get(p.id) || 0 }));
+        const available = withLoad.filter(p => !assigned.has(p.id));
+        const cyclePool = available.length > 0 ? available : withLoad;
+
+        let da_vez = null;
+        if (cyclePool.length > 0) {
+            const minLoad = Math.min(...cyclePool.map(p => p.load));
+            da_vez = cyclePool.find(p => p.load === minLoad) || cyclePool[0];
+        }
+
+        const ja_recebeu = withLoad.filter(p => assigned.has(p.id));
+        const aguardando = withLoad.filter(p => !assigned.has(p.id));
 
         res.json({ current_round: currentRound, da_vez, ja_recebeu, aguardando });
     } catch (err) {

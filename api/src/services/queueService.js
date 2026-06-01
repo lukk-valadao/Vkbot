@@ -11,7 +11,9 @@ async function selectNextProfessional(client, companyId = null, appointmentDate 
   const active = profsRes.rows.map(r => ({ id: r.id, name: r.name }));
   if (active.length === 0) return null;
 
-  const assignedRes = await client.query('SELECT professional_id FROM tanto_faz_assignments WHERE round = $1', [currentRound]);
+  const assignedRes = companyId
+    ? await client.query('SELECT professional_id FROM tanto_faz_assignments WHERE round = $1 AND company_id = $2', [currentRound, companyId])
+    : await client.query('SELECT professional_id FROM tanto_faz_assignments WHERE round = $1 AND company_id IS NULL', [currentRound]);
   const assigned = new Set(assignedRes.rows.map(r => r.professional_id));
 
   let available = active.filter(p => !assigned.has(p.id));
