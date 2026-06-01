@@ -113,8 +113,10 @@ Leitura recomendada:
 1. [.sec/README.md](.sec/README.md)
 2. [.sec/implementation/start-here.md](.sec/implementation/start-here.md)
 3. [.sec/guides/quick-start.md](.sec/guides/quick-start.md)
-4. [.sec/reports/security-audit-report.md](.sec/reports/security-audit-report.md)
-5. [.sec/architecture/file-structure.md](.sec/architecture/file-structure.md)
+4. [.sec/guides/ci-cd-standard.md](.sec/guides/ci-cd-standard.md)
+5. [.sec/guides/deploy-handover-checklist.md](.sec/guides/deploy-handover-checklist.md)
+6. [.sec/reports/security-audit-report.md](.sec/reports/security-audit-report.md)
+7. [.sec/architecture/file-structure.md](.sec/architecture/file-structure.md)
 
 ## Roadmap Futuro
 

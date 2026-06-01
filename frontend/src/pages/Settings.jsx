@@ -1093,6 +1093,10 @@ export default function Settings() {
     fetchSettings();
     fetchBotStatus();
     fetchContainerStatus();
+  }, [fetchSettings, fetchBotStatus, fetchContainerStatus]);
+
+  useEffect(() => {
+    if (controlLoading) return;
 
     // Bot status can refresh frequently.
     const botStatusInterval = setInterval(() => {
@@ -1108,7 +1112,7 @@ export default function Settings() {
       clearInterval(botStatusInterval);
       clearInterval(containerStatusInterval);
     };
-  }, []);
+  }, [controlLoading, fetchBotStatus, fetchContainerStatus]);
 
   // BUSCA DADOS DE INTELIGÊNCIA (NOVO)
   useEffect(() => {

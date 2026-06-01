@@ -35,6 +35,8 @@ Neste projeto, **DevSecOps e pratica basica**. Nao tratamos seguranca como etapa
 6. [DevSecOps Security Base Guide](guides/devsecops-security-base-guide.md)
 7. [DevSecOps Guard Setup](hardening/devsecops-guard-setup.md)
 8. [Oracle VPS Deploy Report](reports/oracle-vps-deploy-report.md)
+9. [CI/CD Standard](guides/ci-cd-standard.md)
+10. [Deploy Handover Checklist](guides/deploy-handover-checklist.md)
 
 ## Status Atual
 
@@ -67,6 +69,8 @@ Neste projeto, **DevSecOps e pratica basica**. Nao tratamos seguranca como etapa
 - [Starting Now](guides/starting-now.md)
 - [Security Quick Start](guides/security-quick-start.md)
 - [Security Base Guide](guides/devsecops-security-base-guide.md)
+- [CI/CD Standard](guides/ci-cd-standard.md)
+- [Deploy Handover Checklist](guides/deploy-handover-checklist.md)
 
 ### Relatorios
 

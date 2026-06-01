@@ -1,0 +1,51 @@
+# Deploy Handover Checklist
+
+Use este checklist para padronizar passagem de contexto entre pessoas antes do deploy.
+
+## 1. Informacoes de Release
+
+- Branch:
+- Commit atual:
+- Commit anterior em producao:
+- Escopo da entrega:
+- Responsavel tecnico:
+
+## 2. Validacao de Repositorio
+
+- [ ] `git status` limpo para os arquivos da release
+- [ ] `.env` nao esta versionado (`git ls-files | grep -E '^\.env$|frontend/\.env$'` sem retorno)
+- [ ] Arquivos sensiveis de operacao continuam ignorados
+
+## 3. Validacao de Build/Testes
+
+- [ ] `frontend`: `npm run build`
+- [ ] `api`: testes essenciais executados
+- [ ] `bot`: testes essenciais executados
+- [ ] Mudancas de contrato API validadas
+
+## 4. Checklist de Producao (VPS)
+
+- [ ] Backup criado em `deploy-backups/`
+- [ ] `git pull origin master` executado
+- [ ] Variaveis de ambiente criticas confirmadas no `.env`
+- [ ] `docker compose build --no-cache frontend`
+- [ ] `docker compose build api bot`
+- [ ] `docker compose up -d`
+- [ ] `docker compose ps` com todos os servicos `Up`
+- [ ] `docker compose logs --tail=100` sem erro critico
+
+## 5. Validacao Funcional
+
+- [ ] Frontend responde em `:8000`
+- [ ] API responde em `:8001`
+- [ ] Fluxos alterados nesta release validados manualmente
+
+## 6. Encerramento
+
+- [ ] Relatorio de deploy atualizado em `.sec/reports/`
+- [ ] Equipe notificada com:
+  - commit aplicado
+  - horario do deploy
+  - riscos residuais
+  - plano de rollback
+

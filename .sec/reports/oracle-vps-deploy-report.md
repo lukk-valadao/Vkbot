@@ -1,5 +1,45 @@
 # Relatorio de Deploy na Oracle VPS
 
+## Atualizacao de Producao - 01 de junho de 2026
+
+**Data:** 01 de junho de 2026  
+**Branch:** `master`  
+**Commit anterior:** `65c8a99`  
+**Commit publicado:** `8249cf1`  
+**Escopo:** QR Code atualizado + implementacao da fila de barbeiros no frontend e backend.
+
+### Resumo Executivo
+
+- Codigo atualizado no GitHub e sincronizado na VPS com `git pull origin master`.
+- Frontend rebuildado sem cache para evitar artefato antigo.
+- API e bot rebuildados para alinhar endpoints e fluxo de fila com o frontend.
+- Stack final em execucao com `db`, `api`, `bot` e `frontend` saudaveis.
+
+### Evidencias Operacionais
+
+- `docker compose ps` final:
+  - `vkbot-db-1` `Up (healthy)`
+  - `vkbot-api-1` `Up`
+  - `vkbot-bot-1` `Up`
+  - `vkbot-frontend-1` `Up`
+- Validacao HTTP:
+  - `http://204.216.140.213:8000/` respondeu `200`
+  - `http://204.216.140.213:8001/` respondeu conforme regra de autenticacao (401 sem credencial)
+- Validacao funcional da fila (com `x-api-key`):
+  - `GET /api/professionals/queue-status` -> `200`
+  - `GET /api/attendance-queue/today` -> `200`
+
+### Incidente Encontrado e Correcao
+
+Durante o backup pre-deploy, o comando usando `-U postgres` falhou porque essa role nao existe nesse ambiente.
+
+**Correcao aplicada no procedimento operacional:**
+
+- usar o usuario e banco reais da stack:
+  - `pg_dump -U whatabotz -d whatabotz_data`
+
+Este ajuste deve ser considerado padrao para os proximos deploys nessa VPS.
+
 **Data:** 27 de maio de 2026  
 **Ambiente de destino:** Oracle Cloud VPS Ubuntu 22.04  
 **IP publico:** `204.216.140.213`  
