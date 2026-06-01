@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, memo, useMemo } from 'react';
+import { useEffect, useState, useCallback, memo, useMemo, useRef } from 'react';
 import { Save, Smartphone, Building2, ListTree, MapPin, RefreshCw, AlertCircle, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, MessageSquare, Brain, Shield, Zap, Sliders, Code, Key, Terminal, Settings2, Activity, Trash2, Download, PlusCircle, Monitor, UserPlus, Sparkles, UserCheck, Briefcase, Scissors, Users, Calendar, Clock, DollarSign, ArrowRight, Upload, Lock, ShieldCheck, ShoppingBag, Maximize2 } from 'lucide-react';
 
 import { API_URL, fetchWithAuth, getCurrentUser } from '../api';
@@ -948,6 +948,7 @@ export default function Settings() {
   // MODAIS E FORMULÁRIOS (NOVO - ESTADO NO PAI PARA ESTABILIDADE)
   const [showProfModal, setShowProfModal] = useState(false);
   const [showAddMemberModal, setShowAddMemberModal] = useState(false);
+  const containerStatusInFlightRef = useRef(false);
   const [showServiceModal, setShowServiceModal] = useState(false);
   const [showProductModal, setShowProductModal] = useState(false);
   const [showUserModal, setShowUserModal] = useState(false);
@@ -1048,10 +1049,16 @@ export default function Settings() {
   }, []);
 
   const fetchContainerStatus = useCallback(() => {
+    if (containerStatusInFlightRef.current) return;
+    containerStatusInFlightRef.current = true;
     fetchWithAuth(`${API_URL}/api/bot/container-status`)
       .then(r => r.json())
       .then(d => setContainerStatus(d))
-      .catch(e => console.error(e));
+      .catch(e => console.error(e))
+      .finally(() => {
+        // Avoid piling up pending requests when Docker status is slow in production.
+        containerStatusInFlightRef.current = false;
+      });
   }, []);
 
   const handleContainerControl = useCallback(async (action) => {
@@ -1087,12 +1094,20 @@ export default function Settings() {
     fetchBotStatus();
     fetchContainerStatus();
 
-    // Polling para o status do bot e container
-    const interval = setInterval(() => {
+    // Bot status can refresh frequently.
+    const botStatusInterval = setInterval(() => {
       fetchBotStatus();
-      fetchContainerStatus();
     }, 5000);
-    return () => clearInterval(interval);
+
+    // Container status is slower on VPS (docker inspect), so poll less often.
+    const containerStatusInterval = setInterval(() => {
+      fetchContainerStatus();
+    }, 20000);
+
+    return () => {
+      clearInterval(botStatusInterval);
+      clearInterval(containerStatusInterval);
+    };
   }, []);
 
   // BUSCA DADOS DE INTELIGÊNCIA (NOVO)
