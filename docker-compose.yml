@@ -69,6 +69,7 @@ services:
       dockerfile: Dockerfile
       args:
         - VITE_API_KEY=${VITE_API_KEY}
+        - VITE_SHADOWSEC_ACCESS_PASSWORD=${VITE_SHADOWSEC_ACCESS_PASSWORD}
     restart: always
     ports:
       - "${HOST_PORT_FRONTEND:-8000}:80"
