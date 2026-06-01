@@ -2,6 +2,24 @@
 
 Use este checklist para padronizar passagem de contexto entre pessoas antes do deploy.
 
+## Produção Atual
+
+* **Servidor:** Oracle Cloud VPS
+* **Sistema:** Ubuntu 22.04
+* **Stack:**
+  * **Frontend:** Nginx
+  * **API:** Node.js
+  * **Bot:** whatsapp-web.js
+  * **Banco:** PostgreSQL 15
+* **Portas:**
+  * **Frontend:** 8000
+  * **API:** 8001
+* **Docker Compose:** `docker compose up -d`
+* **Repositório:** [github.com/lukk-valadao/Vkbot](https://github.com/lukk-valadao/Vkbot)
+* **Branch oficial:** `master`
+
+---
+
 ## 1. Informacoes de Release
 
 - Branch:
