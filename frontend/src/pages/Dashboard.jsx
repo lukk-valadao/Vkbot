@@ -63,13 +63,33 @@ function formatDay(value) {
   return new Date(value).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
 }
 
+function getLocalDateString() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 function formatDateTime(value, fallbackTime = '') {
   if (!value && !fallbackTime) return '-';
-  const date = value ? new Date(value) : null;
-  const day = date && !Number.isNaN(date.getTime())
-    ? date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
-    : value;
-  const time = fallbackTime ? String(fallbackTime).slice(0, 5) : (date ? date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '');
+  const parsedDate = value ? new Date(value) : null;
+
+  let day = value;
+  const raw = typeof value === 'string' ? value : '';
+  const datePart = raw.includes('T') ? raw.slice(0, 10) : raw;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
+    const [year, month, date] = datePart.split('-');
+    if (year && month && date) {
+      day = `${date}/${month}`;
+    }
+  } else {
+    day = parsedDate && !Number.isNaN(parsedDate.getTime())
+      ? parsedDate.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+      : value;
+  }
+
+  const time = fallbackTime ? String(fallbackTime).slice(0, 5) : (parsedDate ? parsedDate.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '');
   return `${day}${time ? ` às ${time}` : ''}`;
 }
 
@@ -290,7 +310,7 @@ function OverviewList({ appointments, leads }) {
   );
 }
 
-function ProfessionalLegend({ professionals, queueStatus, todayQueue }) {
+function ProfessionalLegend({ professionals, queueStatus, todayQueue, selectedQueueDate, onQueueDateChange }) {
   if (!Array.isArray(professionals) || professionals.length === 0) {
     return null;
   }
@@ -318,9 +338,15 @@ function ProfessionalLegend({ professionals, queueStatus, todayQueue }) {
               </h3>
               <p className="text-xs text-neutral-500 mt-0.5 font-normal">Acompanhamento de fluxo de solo em tempo real</p>
             </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-md">
-              Hoje
-            </span>
+            <label className="flex items-center gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Data</span>
+              <input
+                type="date"
+                value={selectedQueueDate}
+                onChange={(event) => onQueueDateChange(event.target.value)}
+                className="bg-black/30 border border-[#262626] rounded-md px-2 py-1 text-xs text-white"
+              />
+            </label>
           </div>
 
           <div className="space-y-3">
@@ -441,6 +467,7 @@ export default function Dashboard() {
   const [professionals, setProfessionals] = useState([]);
   const [queueStatus, setQueueStatus] = useState(null);
   const [todayQueue, setTodayQueue] = useState([]);
+  const [selectedQueueDate, setSelectedQueueDate] = useState(getLocalDateString());
   const [overviewFilter, setOverviewFilter] = useState('all');
   const [viewMode, setViewMode] = useState('list');
 
@@ -486,8 +513,8 @@ export default function Dashboard() {
       .catch(e => console.error(e));
   };
 
-  const fetchTodayQueue = () => {
-    fetchWithAuth(`${API_URL}/api/attendance-queue/today`)
+  const fetchTodayQueue = (targetDate = selectedQueueDate) => {
+    fetchWithAuth(`${API_URL}/api/attendance-queue/today?date=${encodeURIComponent(targetDate)}`)
       .then(r => r.json())
       .then(d => setTodayQueue(Array.isArray(d) ? d : []))
       .catch(e => console.error(e));
@@ -500,17 +527,17 @@ export default function Dashboard() {
     fetchLeads();
     fetchProfessionals();
     fetchQueueStatus();
-    fetchTodayQueue();
+    fetchTodayQueue(selectedQueueDate);
 
     const interval = setInterval(() => {
       fetchBotStatus();
       fetchQueueStatus();
-      fetchTodayQueue();
+      fetchTodayQueue(selectedQueueDate);
       fetchAppointments();
     }, 15000);
 
     return () => clearInterval(interval);
-  }, []);
+  }, [selectedQueueDate]);
 
   const handleBotControl = async (action) => {
     setLoadingAction(action);
@@ -694,7 +721,13 @@ export default function Dashboard() {
         {renderOverviewContent()}
       </section>
 
-      <ProfessionalLegend professionals={professionals} queueStatus={queueStatus} todayQueue={todayQueue} />
+      <ProfessionalLegend
+        professionals={professionals}
+        queueStatus={queueStatus}
+        todayQueue={todayQueue}
+        selectedQueueDate={selectedQueueDate}
+        onQueueDateChange={setSelectedQueueDate}
+      />
 
       <div className="bg-[#0A0A0A] p-6 rounded-2xl border border-[#262626]">
         <div className="flex items-end justify-between gap-4 mb-6">
