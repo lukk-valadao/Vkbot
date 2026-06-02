@@ -19,6 +19,7 @@ const {
     authLoginSchema,
     internalNotifySchema,
     appointmentStatusSchema,
+    appointmentRescheduleSchema,
     appointmentItemSchema,
     userCreateSchema,
     userUpdateSchema,
@@ -48,6 +49,7 @@ const {
   completeAppointment,
   getFinanceStats,
 } = require('./services/appointmentFinanceApiService');
+const { ProfessionalAppointmentNotificationService } = require('./services/ProfessionalAppointmentNotificationService');
 
 const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? null : 'dev-only-change-me-jwt-secret-32-chars');
 if (!JWT_SECRET) {
@@ -132,6 +134,7 @@ const pool = new Pool({
     port: process.env.DB_PORT || 5432,
 });
 const securityEventStore = observability.createPostgresEventStore(pool);
+const professionalAppointmentNotificationService = new ProfessionalAppointmentNotificationService({ pool });
 
 function setNoStoreHeaders(res) {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -481,6 +484,29 @@ async function ensureLegacyTables() {
 
         CREATE INDEX IF NOT EXISTS idx_tanto_faz_assignments_round ON tanto_faz_assignments (round);
         CREATE INDEX IF NOT EXISTS idx_tanto_faz_assignments_professional ON tanto_faz_assignments (professional_id);
+    `);
+
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS appointment_notifications (
+            id SERIAL PRIMARY KEY,
+            appointment_id UUID NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+            professional_id VARCHAR(50) REFERENCES professionals(id) ON DELETE SET NULL,
+            type VARCHAR(50) NOT NULL,
+            channel VARCHAR(30) NOT NULL DEFAULT 'whatsapp',
+            recipient TEXT,
+            status VARCHAR(20) NOT NULL DEFAULT 'pending',
+            payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+            error_message TEXT,
+            sent_at TIMESTAMP,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+    `);
+
+    await pool.query(`DROP INDEX IF EXISTS idx_appointment_notifications_unique_type;`);
+    await pool.query(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_appointment_notifications_unique_new_appointment
+            ON appointment_notifications (appointment_id, professional_id, type)
+            WHERE type = 'new_appointment';
     `);
 
     // Garante colunas na tabela products
@@ -1092,6 +1118,100 @@ app.patch('/api/appointments/:id/status', validateBody(appointmentStatusSchema),
     }
 });
 
+app.patch('/api/appointments/:id', validateBody(appointmentRescheduleSchema), async (req, res) => {
+    const { id } = req.params;
+    const {
+        appointment_date,
+        appointment_time,
+        end_time,
+        duration_min,
+        professional_id,
+    } = req.body || {};
+
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+
+        const existingRes = await client.query('SELECT * FROM appointments WHERE id = $1 FOR UPDATE', [id]);
+        if (existingRes.rowCount === 0) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ error: 'Appointment not found' });
+        }
+
+        const existing = existingRes.rows[0];
+        let nextProfessionalId = professional_id === undefined ? existing.professional_id : professional_id;
+        let nextProfessionalName = existing.professional_name;
+
+        if (professional_id !== undefined) {
+            if (!professional_id) {
+                await client.query('ROLLBACK');
+                return res.status(400).json({ error: 'professional_id cannot be empty for reschedule updates' });
+            }
+
+            const professionalRes = await client.query(
+                'SELECT id, name FROM professionals WHERE id = $1 AND active = true',
+                [professional_id]
+            );
+            if (professionalRes.rowCount === 0) {
+                await client.query('ROLLBACK');
+                return res.status(400).json({ error: 'Professional not found or inactive' });
+            }
+
+            nextProfessionalId = professionalRes.rows[0].id;
+            nextProfessionalName = professionalRes.rows[0].name;
+        }
+
+        const nextDate = appointment_date || existing.appointment_date;
+        const nextTime = appointment_time || existing.appointment_time;
+        const nextDuration = duration_min || existing.duration_min;
+        let nextEndTime = end_time || existing.end_time;
+
+        if (!end_time && (appointment_time || duration_min)) {
+            const [hours, minutes] = String(nextTime).slice(0, 5).split(':').map(Number);
+            const totalMinutes = hours * 60 + minutes + Number(nextDuration || 0);
+            const endHours = String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0');
+            const endMinutes = String(totalMinutes % 60).padStart(2, '0');
+            nextEndTime = `${endHours}:${endMinutes}:00`;
+        }
+
+        const result = await client.query(
+            `UPDATE appointments
+             SET appointment_date = $1,
+                 appointment_time = $2,
+                 end_time = $3,
+                 duration_min = $4,
+                 professional_id = $5,
+                 professional_name = $6,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = $7
+             RETURNING *`,
+            [nextDate, nextTime, nextEndTime, nextDuration, nextProfessionalId, nextProfessionalName, id]
+        );
+
+        await client.query('COMMIT');
+
+        const updatedAppointment = result.rows[0];
+        const changedSchedule =
+            String(existing.appointment_date) !== String(updatedAppointment.appointment_date) ||
+            String(existing.appointment_time) !== String(updatedAppointment.appointment_time) ||
+            String(existing.professional_id || '') !== String(updatedAppointment.professional_id || '');
+
+        if (changedSchedule) {
+            professionalAppointmentNotificationService.notifyRescheduledAppointment(updatedAppointment).catch((notifyErr) => {
+                console.error('[NOTIFY] Failed after appointment reschedule:', notifyErr.message);
+            });
+        }
+
+        return res.json(updatedAppointment);
+    } catch (err) {
+        await client.query('ROLLBACK');
+        console.error('[API] Failed to update appointment', err.message);
+        return res.status(500).json({ error: 'Failed to update appointment' });
+    } finally {
+        client.release();
+    }
+});
+
 app.post('/api/appointments/:id/items', validateBody(appointmentItemSchema), async (req, res) => {
     const { id } = req.params;
     const client = await pool.connect();
@@ -1240,6 +1360,9 @@ app.post('/api/appointments', async (req, res) => {
         );
 
         await client.query('COMMIT');
+        professionalAppointmentNotificationService.notifyNewAppointment(insertRes.rows[0]).catch((notifyErr) => {
+            console.error('[NOTIFY] Failed after appointment creation:', notifyErr.message);
+        });
         return res.status(201).json(insertRes.rows[0]);
     } catch (err) {
         await client.query('ROLLBACK');
@@ -1369,6 +1492,9 @@ app.post('/api/attendance-queue/walk-in', async (req, res) => {
         );
 
         await client.query('COMMIT');
+        professionalAppointmentNotificationService.notifyNewAppointment(insertRes.rows[0]).catch((notifyErr) => {
+            console.error('[NOTIFY] Failed after walk-in creation:', notifyErr.message);
+        });
         return res.status(201).json(insertRes.rows[0]);
     } catch (err) {
         await client.query('ROLLBACK');
@@ -1506,46 +1632,10 @@ app.get('/api/professionals', async (req, res) => {
 app.get('/api/professionals/queue-status', async (req, res) => {
     try {
         const companyId = req.query.company_id || null;
-        const metaRes = await pool.query('SELECT current_round FROM tanto_faz_meta WHERE id = 1');
-        const currentRound = metaRes.rowCount > 0 ? Number(metaRes.rows[0].current_round) : 1;
-
-        // Active professionals for the company (or all)
-        const profsRes = companyId
-            ? await pool.query('SELECT id, name FROM professionals WHERE active = true AND company_id = $1 ORDER BY name ASC', [companyId])
-            : await pool.query('SELECT id, name FROM professionals WHERE active = true ORDER BY name ASC');
-
-        const assignedRes = companyId
-            ? await pool.query('SELECT professional_id FROM tanto_faz_assignments WHERE round = $1 AND company_id = $2', [currentRound, companyId])
-            : await pool.query('SELECT professional_id FROM tanto_faz_assignments WHERE round = $1 AND company_id IS NULL', [currentRound]);
-        const assigned = new Set(assignedRes.rows.map(r => r.professional_id));
-
-        // Snapshot operational for "today queue" to avoid stale display when explicit assignments occur.
-        const todayStr = new Date().toLocaleDateString('en-CA');
-        const loadRes = await pool.query(
-            `SELECT professional_id, COUNT(*)::int AS count
-             FROM appointments
-             WHERE appointment_date = $1
-               AND professional_id IS NOT NULL
-               AND status IN ('waiting', 'calling', 'in_progress', 'completed')
-             GROUP BY professional_id`,
-            [todayStr]
-        );
-        const loadMap = new Map(loadRes.rows.map(r => [r.professional_id, r.count]));
-
-        const withLoad = profsRes.rows.map(p => ({ ...p, load: loadMap.get(p.id) || 0 }));
-        const available = withLoad.filter(p => !assigned.has(p.id));
-        const cyclePool = available.length > 0 ? available : withLoad;
-
-        let da_vez = null;
-        if (cyclePool.length > 0) {
-            const minLoad = Math.min(...cyclePool.map(p => p.load));
-            da_vez = cyclePool.find(p => p.load === minLoad) || cyclePool[0];
-        }
-
-        const ja_recebeu = withLoad.filter(p => assigned.has(p.id));
-        const aguardando = withLoad.filter(p => !assigned.has(p.id));
-
-        res.json({ current_round: currentRound, da_vez, ja_recebeu, aguardando });
+        const targetDate = getSaoPauloToday();
+        const { getQueueSnapshot } = require('./services/queueService');
+        const snapshot = await getQueueSnapshot(pool, companyId, targetDate);
+        res.json(snapshot);
     } catch (err) {
         console.error('[QUEUE] Failed to fetch queue status', err.message);
         res.status(500).json({ error: 'Failed to fetch queue status' });

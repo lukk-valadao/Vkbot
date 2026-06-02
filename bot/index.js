@@ -7,6 +7,7 @@ const db = require('./src/services/DatabaseService');
 const { verifyLicense } = require('./src/security/license');
 const fs = require("fs-extra");
 const path = require("path");
+const http = require("http");
 
 // IRON SHELL: Verifica a validade e amarração do Hardware ANTES de seguir
 // verifyLicense();
@@ -43,6 +44,71 @@ const client = new Client({
 
 // === HANDLER DE MENSAGENS ===
 let messageHandler;
+const internalPort = Number(process.env.BOT_INTERNAL_PORT || 3010);
+
+function normalizePhoneDigits(value) {
+  return String(value || '').replace(/\D/g, '');
+}
+
+function getChatIdFromNumber(value) {
+  const digits = normalizePhoneDigits(value);
+  return digits ? `${digits}@c.us` : null;
+}
+
+async function sendProfessionalNotification(payload = {}) {
+  const chatId = getChatIdFromNumber(payload.recipient);
+  if (!chatId) {
+    throw new Error('invalid_recipient');
+  }
+
+  if (!payload.message || typeof payload.message !== 'string') {
+    throw new Error('invalid_message');
+  }
+
+  const state = await client.getState().catch(() => null);
+  if (!state || state === 'UNPAIRED' || state === 'UNLAUNCHED') {
+    throw new Error('bot_not_ready');
+  }
+
+  await client.sendMessage(chatId, payload.message);
+  return { recipient: chatId, delivered: true };
+}
+
+const internalServer = http.createServer((req, res) => {
+  if (req.method !== 'POST' || req.url !== '/internal/professional-notifications') {
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Not found' }));
+    return;
+  }
+
+  const apiKey = req.headers['x-api-key'];
+  if (!apiKey || apiKey !== process.env.ADMIN_API_KEY) {
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Unauthorized' }));
+    return;
+  }
+
+  let rawBody = '';
+  req.on('data', (chunk) => {
+    rawBody += chunk;
+    if (rawBody.length > 1024 * 1024) {
+      req.destroy();
+    }
+  });
+
+  req.on('end', async () => {
+    try {
+      const payload = rawBody ? JSON.parse(rawBody) : {};
+      const result = await sendProfessionalNotification(payload);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true, ...result }));
+    } catch (error) {
+      console.error('[BOT NOTIFY] Failed to send professional notification:', error.message);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: error.message }));
+    }
+  });
+});
 
 client.on("message", async (msg) => {
   if (!messageHandler) return;
@@ -92,6 +158,9 @@ client.on("disconnected", async () => {
   await carregarConfigs();
   console.log('📦 Inicializando MessageHandler...');
   messageHandler = new MessageHandler(loader, CONFIGS);
+  internalServer.listen(internalPort, () => {
+    console.log(`📨 Canal interno de notificações ativo na porta ${internalPort}`);
+  });
 
   // === LIMPEZA DE LOCKS DO CHROMIUM ===
   console.log('🧹 Limpando travas de sessões anteriores...');

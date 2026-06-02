@@ -1,0 +1,351 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  ProfessionalAppointmentNotificationService,
+  buildNotificationMessage,
+  buildRescheduledAppointmentMessage,
+} = require('../services/ProfessionalAppointmentNotificationService');
+
+function createFakePool({ appointments = [], professionals = [] } = {}) {
+  const notificationLogs = [];
+  let logId = 1;
+
+  return {
+    notificationLogs,
+    async query(text, params) {
+      const sql = String(text || '').toLowerCase();
+
+      if (sql.includes('select * from appointments where id = $1')) {
+        const appointment = appointments.find((item) => item.id === params[0]);
+        return { rowCount: appointment ? 1 : 0, rows: appointment ? [appointment] : [] };
+      }
+
+      if (sql.includes('select id, name, phone, whatsapp_number, notify_new_appointments from professionals where id = $1')) {
+        const professional = professionals.find((item) => item.id === params[0]);
+        return { rowCount: professional ? 1 : 0, rows: professional ? [professional] : [] };
+      }
+
+      if (sql.includes('insert into appointment_notifications') && sql.includes("'pending'")) {
+        const [appointmentId, professionalId, type, recipient, payload] = params;
+        const isNewAppointment = type === 'new_appointment';
+        const duplicate = isNewAppointment
+          ? notificationLogs.find((item) =>
+              item.appointment_id === appointmentId &&
+              item.professional_id === professionalId &&
+              item.type === type
+            )
+          : null;
+
+        if (duplicate) return { rowCount: 0, rows: [] };
+
+        const row = {
+          id: logId++,
+          appointment_id: appointmentId,
+          professional_id: professionalId,
+          recipient,
+          type,
+          status: 'pending',
+          payload: JSON.parse(payload),
+          error_message: null,
+          sent_at: null,
+        };
+        notificationLogs.push(row);
+        return { rowCount: 1, rows: [row] };
+      }
+
+      if (sql.includes('insert into appointment_notifications') && sql.includes("'skipped'")) {
+        const [appointmentId, professionalId, type, recipient, payload, errorMessage] = params;
+        const existing = notificationLogs.find((item) =>
+          item.appointment_id === appointmentId &&
+          item.professional_id === professionalId &&
+          item.type === type
+        );
+
+        if (existing) {
+          existing.status = 'skipped';
+          existing.payload = JSON.parse(payload);
+          existing.error_message = errorMessage;
+          return { rowCount: 1, rows: [existing] };
+        }
+
+        const row = {
+          id: logId++,
+          appointment_id: appointmentId,
+          professional_id: professionalId,
+          recipient,
+          type,
+          status: 'skipped',
+          payload: JSON.parse(payload),
+          error_message: errorMessage,
+          sent_at: null,
+        };
+        notificationLogs.push(row);
+        return { rowCount: 1, rows: [row] };
+      }
+
+      if (sql.includes('update appointment_notifications')) {
+        const [logIdValue, status, payload, error, sentAt] = params;
+        const log = notificationLogs.find((item) => item.id === logIdValue);
+        if (!log) return { rowCount: 0, rows: [] };
+        log.status = status;
+        if (payload) {
+          log.payload = JSON.parse(payload);
+        }
+        log.error_message = error;
+        if (status === 'sent') {
+          log.sent_at = sentAt || new Date().toISOString();
+        }
+        return { rowCount: 1, rows: [log] };
+      }
+
+      throw new Error(`Unhandled SQL in test fake: ${text}`);
+    },
+  };
+}
+
+function createService({ env = {}, appointments, professionals, fetchImpl } = {}) {
+  const pool = createFakePool({ appointments, professionals });
+  const service = new ProfessionalAppointmentNotificationService({
+    pool,
+    fetchImpl,
+    env: {
+      NOTIFICATION_PROVIDER: 'mock',
+      ADMIN_API_KEY: 'secret',
+      BOT_INTERNAL_URL: 'http://bot:3010/internal/professional-notifications',
+      NODE_ENV: 'test',
+      ...env,
+    },
+    logger: { error() {} },
+  });
+
+  return { pool, service };
+}
+
+test('buildNotificationMessage renders booking details for the professional', () => {
+  const message = buildNotificationMessage({
+    customer_name: 'Oslo',
+    service_name: 'Combo Total',
+    appointment_date: '2026-06-02',
+    appointment_time: '11:00:00',
+    price: 80,
+    source: 'web',
+    professional_preference: 'any',
+  });
+
+  assert.match(message, /Oslo/);
+  assert.match(message, /Combo Total/);
+  assert.match(message, /11:00/);
+  assert.match(message, /R\$ 80\.00/);
+});
+
+test('buildRescheduledAppointmentMessage renders updated schedule details', () => {
+  const message = buildRescheduledAppointmentMessage({
+    customer_name: 'Oslo',
+    service_name: 'Combo Total',
+    appointment_date: '2026-06-03',
+    appointment_time: '15:30:00',
+  });
+
+  assert.match(message, /Agendamento atualizado/);
+  assert.match(message, /03\/06\/2026/);
+  assert.match(message, /15:30/);
+});
+
+test('sends a mock notification for explicit professional bookings', async () => {
+  const appointment = {
+    id: 'appt-1',
+    professional_id: 'prof-1',
+    customer_name: 'Cliente',
+    service_name: 'Corte',
+    appointment_date: '2026-06-02',
+    appointment_time: '10:00:00',
+    price: 45,
+    source: 'web',
+    professional_preference: 'explicit',
+    status: 'scheduled',
+  };
+  const professional = {
+    id: 'prof-1',
+    name: 'Luciano',
+    phone: '5541999999999',
+    whatsapp_number: '5541999999999',
+    notify_new_appointments: true,
+  };
+
+  const { pool, service } = createService({ appointments: [appointment], professionals: [professional] });
+  const result = await service.notifyNewAppointment(appointment);
+
+  assert.equal(result.status, 'sent');
+  assert.equal(result.simulated, true);
+  assert.equal(pool.notificationLogs.length, 1);
+  assert.equal(pool.notificationLogs[0].status, 'sent');
+});
+
+test('sends whatsapp notification through bot endpoint for any bookings', async () => {
+  const sentPayloads = [];
+  const appointment = {
+    id: 'appt-2',
+    professional_id: 'prof-2',
+    customer_name: 'Cliente 2',
+    service_name: 'Combo',
+    appointment_date: '2026-06-02',
+    appointment_time: '13:00:00',
+    price: 90,
+    source: 'whatsapp',
+    professional_preference: 'any',
+    status: 'scheduled',
+  };
+  const professional = {
+    id: 'prof-2',
+    name: 'Davi',
+    phone: null,
+    whatsapp_number: '5541888888888',
+    notify_new_appointments: true,
+  };
+
+  const { pool, service } = createService({
+    appointments: [appointment],
+    professionals: [professional],
+    env: { NOTIFICATION_PROVIDER: 'whatsapp', NODE_ENV: 'production' },
+    fetchImpl: async (url, options) => {
+      sentPayloads.push({ url, options });
+      return { ok: true, json: async () => ({ success: true }) };
+    },
+  });
+
+  const result = await service.notifyNewAppointment(appointment);
+
+  assert.equal(result.status, 'sent');
+  assert.equal(sentPayloads.length, 1);
+  assert.match(sentPayloads[0].options.body, /Cliente 2/);
+  assert.equal(pool.notificationLogs[0].status, 'sent');
+});
+
+test('skips notification when professional opted out', async () => {
+  const appointment = { id: 'appt-3', professional_id: 'prof-3', status: 'scheduled' };
+  const professional = {
+    id: 'prof-3',
+    name: 'Profissional',
+    phone: '5541777777777',
+    whatsapp_number: null,
+    notify_new_appointments: false,
+  };
+
+  const { pool, service } = createService({ appointments: [appointment], professionals: [professional] });
+  const result = await service.notifyNewAppointment(appointment);
+
+  assert.equal(result.status, 'skipped');
+  assert.equal(result.reason, 'professional_opted_out');
+  assert.equal(pool.notificationLogs[0].status, 'skipped');
+});
+
+test('skips notification when professional has no valid number', async () => {
+  const appointment = { id: 'appt-4', professional_id: 'prof-4', status: 'scheduled' };
+  const professional = {
+    id: 'prof-4',
+    name: 'Sem Numero',
+    phone: null,
+    whatsapp_number: null,
+    notify_new_appointments: true,
+  };
+
+  const { pool, service } = createService({ appointments: [appointment], professionals: [professional] });
+  const result = await service.notifyNewAppointment(appointment);
+
+  assert.equal(result.status, 'skipped');
+  assert.equal(result.reason, 'missing_professional_phone');
+});
+
+test('skips real send when provider is disabled', async () => {
+  const appointment = { id: 'appt-5', professional_id: 'prof-5', status: 'scheduled' };
+  const professional = {
+    id: 'prof-5',
+    name: 'Disabled',
+    phone: '5541666666666',
+    whatsapp_number: null,
+    notify_new_appointments: true,
+  };
+
+  const { pool, service } = createService({
+    appointments: [appointment],
+    professionals: [professional],
+    env: { NOTIFICATION_PROVIDER: 'disabled' },
+  });
+
+  const result = await service.notifyNewAppointment(appointment);
+
+  assert.equal(result.status, 'skipped');
+  assert.equal(result.reason, 'provider_disabled');
+  assert.equal(pool.notificationLogs[0].status, 'skipped');
+});
+
+test('does not send duplicate notifications for the same appointment and professional', async () => {
+  const appointment = { id: 'appt-6', professional_id: 'prof-6', status: 'scheduled' };
+  const professional = {
+    id: 'prof-6',
+    name: 'Dup',
+    phone: '5541555555555',
+    whatsapp_number: null,
+    notify_new_appointments: true,
+  };
+
+  const { pool, service } = createService({ appointments: [appointment], professionals: [professional] });
+
+  const first = await service.notifyNewAppointment(appointment);
+  const second = await service.notifyNewAppointment(appointment);
+
+  assert.equal(first.status, 'sent');
+  assert.equal(second.status, 'skipped');
+  assert.equal(second.reason, 'duplicate_notification');
+  assert.equal(pool.notificationLogs.length, 1);
+});
+
+test('does not notify cancelled appointments', async () => {
+  const appointment = { id: 'appt-7', professional_id: 'prof-7', status: 'cancelled' };
+  const professional = {
+    id: 'prof-7',
+    name: 'Cancelado',
+    phone: '5541444444444',
+    whatsapp_number: null,
+    notify_new_appointments: true,
+  };
+
+  const { pool, service } = createService({ appointments: [appointment], professionals: [professional] });
+  const result = await service.notifyNewAppointment(appointment);
+
+  assert.equal(result.status, 'skipped');
+  assert.equal(result.reason, 'cancelled_appointment');
+});
+
+test('allows more than one rescheduled notification for the same appointment', async () => {
+  const appointment = {
+    id: 'appt-8',
+    professional_id: 'prof-8',
+    customer_name: 'Cliente 8',
+    service_name: 'Barba',
+    appointment_date: '2026-06-05',
+    appointment_time: '16:00:00',
+    status: 'scheduled',
+  };
+  const professional = {
+    id: 'prof-8',
+    name: 'Reagenda',
+    phone: '5541333333333',
+    whatsapp_number: null,
+    notify_new_appointments: true,
+  };
+
+  const { pool, service } = createService({ appointments: [appointment], professionals: [professional] });
+
+  const first = await service.notifyRescheduledAppointment(appointment);
+  const second = await service.notifyRescheduledAppointment({
+    ...appointment,
+    appointment_time: '17:00:00',
+  });
+
+  assert.equal(first.status, 'sent');
+  assert.equal(second.status, 'sent');
+  assert.equal(pool.notificationLogs.length, 2);
+  assert.equal(pool.notificationLogs[0].type, 'rescheduled_appointment');
+  assert.equal(pool.notificationLogs[1].type, 'rescheduled_appointment');
+});

@@ -1,7 +1,16 @@
 import { useEffect, useState, Fragment } from 'react';
-import { Calendar, Clock, Play, User, Phone, CheckCircle2, XCircle, AlertCircle, RefreshCw, Search, Filter, MessageCircle, ExternalLink, ChevronDown, ChevronUp, MoreVertical, Plus, ShoppingBag, Trash2 } from 'lucide-react';
+import { Calendar, Clock, Play, User, Phone, CheckCircle2, XCircle, AlertCircle, RefreshCw, Search, Filter, MessageCircle, ExternalLink, ChevronDown, ChevronUp, MoreVertical, Plus, ShoppingBag, Trash2, Pencil } from 'lucide-react';
 import { API_URL, fetchWithAuth } from '../api';
 import { getProfessionalColor } from '../utils/colorHelper';
+
+function calculateEndTime(startTime, durationMin) {
+  if (!startTime) return '';
+  const [hours, minutes] = startTime.split(':').map(Number);
+  const totalMinutes = hours * 60 + minutes + Number(durationMin || 0);
+  const endHours = String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0');
+  const endMinutes = String(totalMinutes % 60).padStart(2, '0');
+  return `${endHours}:${endMinutes}`;
+}
 
 export default function Appointments() {
   const [appointments, setAppointments] = useState([]);
@@ -21,6 +30,11 @@ export default function Appointments() {
   const [professionalsList, setProfessionalsList] = useState([]);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createForm, setCreateForm] = useState({ customer_name: '', customer_phone: '', service_id: '', appointment_date: '', appointment_time: '', professional_id: 'any' });
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editingAppointment, setEditingAppointment] = useState(null);
+  const [editForm, setEditForm] = useState({ appointment_date: '', appointment_time: '', duration_min: 30, professional_id: '' });
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [feedbackMessage, setFeedbackMessage] = useState(null);
 
   // Walk-In States
   const [showWalkInModal, setShowWalkInModal] = useState(false);
@@ -95,6 +109,100 @@ export default function Appointments() {
       }
     } catch (e) {
       console.error(e);
+    }
+  };
+
+  const openEditModal = (appointment) => {
+    setEditingAppointment(appointment);
+    setEditForm({
+      appointment_date: String(appointment.appointment_date || '').split('T')[0],
+      appointment_time: String(appointment.appointment_time || '').slice(0, 5),
+      duration_min: Number(appointment.duration_min || 30),
+      professional_id: appointment.professional_id || '',
+    });
+    setFeedbackMessage(null);
+    setShowEditModal(true);
+  };
+
+  const closeEditModal = () => {
+    setShowEditModal(false);
+    setEditingAppointment(null);
+    setSavingEdit(false);
+  };
+
+  const handleSaveEdit = async (event) => {
+    event.preventDefault();
+    if (!editingAppointment) return;
+
+    if (!editForm.appointment_date || !editForm.appointment_time) {
+      setFeedbackMessage({ type: 'error', text: 'Preencha data e hora para reagendar.' });
+      return;
+    }
+
+    if (!editForm.professional_id) {
+      setFeedbackMessage({ type: 'error', text: 'Selecione um profissional responsável.' });
+      return;
+    }
+
+    const nextDuration = Number(editForm.duration_min || 0);
+    if (!nextDuration || nextDuration < 1) {
+      setFeedbackMessage({ type: 'error', text: 'Informe uma duração válida.' });
+      return;
+    }
+
+    const payload = {};
+    const nextDate = editForm.appointment_date;
+    const nextTime = editForm.appointment_time;
+    const nextProfessionalId = editForm.professional_id;
+    const nextEndTime = calculateEndTime(nextTime, nextDuration);
+
+    if (String(editingAppointment.appointment_date || '').split('T')[0] !== nextDate) {
+      payload.appointment_date = nextDate;
+    }
+    if (String(editingAppointment.appointment_time || '').slice(0, 5) !== nextTime) {
+      payload.appointment_time = nextTime;
+    }
+    if (Number(editingAppointment.duration_min || 30) !== nextDuration) {
+      payload.duration_min = nextDuration;
+    }
+    if (String(editingAppointment.professional_id || '') !== nextProfessionalId) {
+      payload.professional_id = nextProfessionalId;
+    }
+
+    const currentEndTime = String(editingAppointment.end_time || '').slice(0, 5);
+    if (currentEndTime !== nextEndTime || payload.duration_min || payload.appointment_time) {
+      payload.end_time = nextEndTime;
+    }
+
+    if (Object.keys(payload).length === 0) {
+      setFeedbackMessage({ type: 'error', text: 'Nenhuma alteração foi feita no agendamento.' });
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const response = await fetchWithAuth(`${API_URL}/api/appointments/${editingAppointment.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        setFeedbackMessage({ type: 'error', text: errorData.error || 'Não foi possível reagendar o atendimento.' });
+        return;
+      }
+
+      const updated = await response.json();
+      setAppointments((prev) => prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)));
+      setFeedbackMessage({ type: 'success', text: 'Agendamento reagendado com sucesso.' });
+      closeEditModal();
+      fetchAppointments();
+    } catch (error) {
+      console.error(error);
+      setFeedbackMessage({ type: 'error', text: 'API indisponível no momento. Tente novamente.' });
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -311,6 +419,17 @@ export default function Appointments() {
       </div>
 
       <div className="bg-[#0A0A0A] rounded-3xl border border-[#262626] shadow-2xl overflow-hidden">
+        {feedbackMessage && (
+          <div
+            className={`mx-4 mt-4 rounded-2xl border px-4 py-3 text-sm ${
+              feedbackMessage.type === 'success'
+                ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-300'
+                : 'border-red-500/20 bg-red-500/10 text-red-300'
+            }`}
+          >
+            {feedbackMessage.text}
+          </div>
+        )}
         <div className="overflow-auto">
           <table className="w-full text-left text-sm border-separate border-spacing-0">
             <thead className="bg-[#121212] text-neutral-400 sticky top-0 z-10">
@@ -399,6 +518,13 @@ export default function Appointments() {
                               <XCircle className="w-4 h-4" />
                             </button>
                           )}
+                          <button
+                            onClick={(e) => { e.stopPropagation(); openEditModal(app); }}
+                            className="p-2 bg-white/5 text-white rounded-lg hover:bg-white/10 border border-white/10 transition-all"
+                            title="Reagendar"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
                        </div>
                     </td>
                   </tr>
@@ -684,16 +810,6 @@ export default function Appointments() {
               const duration = selectedService ? (selectedService.duration_min || selectedService.duracao_min || 30) : 30;
               const priceVal = selectedService ? (selectedService.price || selectedService.valor || 0) : 0;
 
-              // Calcula o end_time somando duration_min ao appointment_time (ex: "14:00")
-              const calculateEndTime = (startTime, durationMin) => {
-                if (!startTime) return '';
-                const [hours, minutes] = startTime.split(':').map(Number);
-                const totalMinutes = hours * 60 + minutes + durationMin;
-                const endHours = String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0');
-                const endMinutes = String(totalMinutes % 60).padStart(2, '0');
-                return `${endHours}:${endMinutes}`;
-              };
-
               const endTime = calculateEndTime(createForm.appointment_time, duration);
 
               const payload = {
@@ -761,6 +877,93 @@ export default function Appointments() {
             <div className="flex justify-end gap-2 mt-4">
               <button type="button" onClick={() => setShowCreateModal(false)} className="px-4 py-2 rounded bg-white/5">Cancelar</button>
               <button type="submit" className="px-4 py-2 rounded bg-emerald-500 text-white">Criar</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {showEditModal && editingAppointment && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <form onSubmit={handleSaveEdit} className="bg-[#0A0A0A] w-full max-w-lg rounded-2xl border border-[#262626] p-6 space-y-4">
+            <div>
+              <h3 className="text-white text-lg font-bold">Reagendar Atendimento</h3>
+              <p className="text-sm text-neutral-400 mt-1">
+                Atualize data, hora, duração e profissional do atendimento de {editingAppointment.customer_name || 'cliente'}.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3">
+              <div className="flex gap-2">
+                <input
+                  required
+                  type="date"
+                  value={editForm.appointment_date}
+                  onChange={(e) => setEditForm((prev) => ({ ...prev, appointment_date: e.target.value }))}
+                  className="p-3 rounded bg-white/5 text-white flex-1 border border-white/10"
+                />
+                <input
+                  required
+                  type="time"
+                  value={editForm.appointment_time}
+                  onChange={(e) => setEditForm((prev) => ({ ...prev, appointment_time: e.target.value }))}
+                  className="p-3 rounded bg-white/5 text-white w-36 border border-white/10"
+                />
+              </div>
+
+              <input
+                required
+                type="number"
+                min="1"
+                step="1"
+                value={editForm.duration_min}
+                onChange={(e) => setEditForm((prev) => ({ ...prev, duration_min: e.target.value }))}
+                placeholder="Duração em minutos"
+                className="p-3 rounded bg-white/5 text-white border border-white/10"
+              />
+
+              <select
+                required
+                value={editForm.professional_id}
+                onChange={(e) => setEditForm((prev) => ({ ...prev, professional_id: e.target.value }))}
+                className="p-3 rounded bg-white/5 text-white border border-white/10"
+              >
+                <option value="">Selecione um profissional</option>
+                {professionalsList.filter((professional) => professional.active).map((professional) => (
+                  <option key={professional.id} value={professional.id}>
+                    {professional.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-xs text-neutral-300">
+              <p>Payload usado no PATCH:</p>
+              <code className="block mt-2 text-[11px] text-emerald-300 whitespace-pre-wrap break-all">
+                {JSON.stringify({
+                  appointment_date: editForm.appointment_date,
+                  appointment_time: editForm.appointment_time,
+                  end_time: calculateEndTime(editForm.appointment_time, editForm.duration_min),
+                  duration_min: Number(editForm.duration_min || 0),
+                  professional_id: editForm.professional_id,
+                }, null, 2)}
+              </code>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeEditModal}
+                className="px-4 py-2 rounded bg-white/5 text-white border border-white/10"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="px-4 py-2 rounded bg-emerald-500 text-white font-bold disabled:opacity-50"
+              >
+                {savingEdit ? 'Salvando...' : 'Salvar reagendamento'}
+              </button>
             </div>
           </form>
         </div>

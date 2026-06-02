@@ -54,6 +54,19 @@ const appointmentStatusSchema = z.object({
   status: z.enum(['scheduled', 'confirmed', 'cancelled', 'completed', 'no_show', 'waiting', 'calling', 'in_progress']),
 });
 
+const timeOnlySchema = z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/, 'Expected HH:MM or HH:MM:SS');
+
+const appointmentRescheduleSchema = z.object({
+  appointment_date: dateOnlySchema.optional(),
+  appointment_time: timeOnlySchema.optional(),
+  end_time: timeOnlySchema.optional(),
+  duration_min: z.coerce.number().int().min(1).max(1440).optional(),
+  professional_id: optionalSafeString(80).nullable().optional(),
+}).refine(
+  (data) => Object.keys(data).length > 0,
+  'At least one field must be provided'
+);
+
 const appointmentFinancialItemSchema = z.object({
   item_type: z.enum(['service', 'product']),
   item_id: idStringSchema.optional(),
@@ -239,6 +252,7 @@ module.exports = {
   tokenRefreshSchema,
   internalNotifySchema,
   appointmentStatusSchema,
+  appointmentRescheduleSchema,
   appointmentItemSchema,
   appointmentFinancialItemSchema,
   userCreateSchema,
