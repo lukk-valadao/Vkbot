@@ -217,8 +217,13 @@ function LeadCard({ lead }) {
 }
 
 function AppointmentKanban({ appointments }) {
+  const hiddenOverviewStatuses = ['cancelled', 'no_show'];
+  const visibleOverviewAppointments = appointments.filter(
+    (appointment) => !hiddenOverviewStatuses.includes(appointment.status)
+  );
+
   const knownStatuses = appointmentColumns.flatMap(column => column.statuses);
-  const unmappedAppointments = appointments.filter(item => !knownStatuses.includes(item.status));
+  const unmappedAppointments = visibleOverviewAppointments.filter(item => !knownStatuses.includes(item.status));
   const columns = unmappedAppointments.length
     ? [...appointmentColumns, { key: 'unmapped', title: 'Sem coluna', statuses: [] }]
     : appointmentColumns;
@@ -228,7 +233,7 @@ function AppointmentKanban({ appointments }) {
       {columns.map(column => {
         const items = column.key === 'unmapped'
           ? unmappedAppointments
-          : appointments.filter(item => column.statuses.includes(item.status));
+          : visibleOverviewAppointments.filter(item => column.statuses.includes(item.status));
         return (
           <section key={column.key} className="border border-[#262626] rounded-xl bg-black/20 p-4">
             <div className="flex items-center justify-between mb-4">
@@ -315,6 +320,12 @@ function ProfessionalLegend({ professionals, queueStatus, todayQueue, selectedQu
     return null;
   }
 
+  const openDatePicker = () => {
+    const input = document.getElementById('queue-date-picker');
+    if (input?.showPicker) input.showPicker();
+    else input?.focus();
+  };
+
   const legend = getProfessionalColorLegend(professionals);
 
   const queueStatusMeta = {
@@ -338,15 +349,27 @@ function ProfessionalLegend({ professionals, queueStatus, todayQueue, selectedQu
               </h3>
               <p className="text-xs text-neutral-500 mt-0.5 font-normal">Acompanhamento de fluxo de solo em tempo real</p>
             </div>
-            <label className="flex items-center gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Data</span>
+            <div className="flex items-center gap-2">
               <input
+                id="queue-date-picker"
                 type="date"
                 value={selectedQueueDate}
-                onChange={(event) => onQueueDateChange(event.target.value)}
+                onChange={(event) => {
+                  const nextDate = event.target.value;
+                  if (/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
+                    onQueueDateChange(nextDate);
+                  }
+                }}
                 className="bg-black/30 border border-[#262626] rounded-md px-2 py-1 text-xs text-white"
               />
-            </label>
+              <button
+                type="button"
+                onClick={openDatePicker}
+                className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 rounded-md px-2.5 py-1"
+              >
+                Escolher data
+              </button>
+            </div>
           </div>
 
           <div className="space-y-3">
