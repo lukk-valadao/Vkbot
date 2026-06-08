@@ -2383,21 +2383,7 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
 
       try {
         const lookupPhone = estado.contexto?.professional_candidate?.lookup_phone || msg.from;
-        console.log('[PRO_AUTH_ATTEMPT]', {
-          from: msg.from,
-          etapa: estado.etapa,
-          hasCandidate: Boolean(estado.contexto?.professional_candidate?.professional_id),
-          lookupPhone,
-        });
         const authResult = await db.authenticateProfessionalSession(lookupPhone, texto.trim());
-        console.log('[PRO_AUTH_RESULT]', {
-          from: msg.from,
-          etapa: estado.etapa,
-          authenticated: Boolean(authResult?.professional_id),
-          professionalId: authResult?.professional_id || null,
-          professionalName: authResult?.professional_name || null,
-          userId: authResult?.user_id || null,
-        });
         if (!authResult?.professional_id) {
           return this._send(client, msg.from, '❌ Senha profissional incorreta. Tente novamente ou digite 0 para voltar.');
         }
@@ -2414,11 +2400,6 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
         estado.aguardando_validacao = null;
         return this._handleProfessionalArea(client, msg.from, estado);
       } catch (error) {
-        console.error('[PRO_AUTH_ERROR]', {
-          from: msg.from,
-          etapa: estado.etapa,
-          error: error.message,
-        });
         return this._send(client, msg.from, '⚠️ Não consegui validar seu acesso profissional agora. Tente novamente em instantes.');
       }
     }
