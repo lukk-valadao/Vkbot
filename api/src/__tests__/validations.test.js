@@ -6,6 +6,7 @@ const {
   exportRecipientSchema,
   appointmentStatusSchema,
   appointmentItemSchema,
+  userCreateSchema,
 } = require('../schemas/validations');
 
 test('authLoginSchema accepts valid credentials payload', () => {
@@ -75,4 +76,20 @@ test('appointmentItemSchema validates commission_percent boundaries', () => {
     unit_price: 10,
     commission_percent: 100.01,
   }));
+});
+
+test('userCreateSchema requires password for professional users too', () => {
+  assert.throws(() => userCreateSchema.parse({
+    name: 'Luciano',
+    role: 'professional',
+    cargo: 'barbeiro',
+  }));
+
+  const result = userCreateSchema.parse({
+    name: 'Luciano',
+    role: 'professional',
+    cargo: 'barbeiro',
+    password: 'senhaSegura123',
+  });
+  assert.equal(result.role, 'professional');
 });

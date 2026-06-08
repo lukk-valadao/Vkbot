@@ -95,9 +95,9 @@ const userBaseSchema = z.object({
   cargo: safeString(80),
 });
 
-const userCreateSchema = userBaseSchema.refine(data => data.role === 'professional' || Boolean(data.password), {
+const userCreateSchema = userBaseSchema.refine(data => Boolean(data.password), {
   path: ['password'],
-  message: 'Password is required for non-professionals',
+  message: 'Password is required for all new users',
 });
 
 const userUpdateSchema = userBaseSchema.omit({ password: true }).partial().extend({

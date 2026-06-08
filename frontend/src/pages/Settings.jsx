@@ -707,7 +707,7 @@ const UserModal = memo(({ show, onClose, onSave, editingItem, form, setForm, pro
                 placeholder="********"
                 autoComplete="new-password"
               />
-              <p className="text-[10px] text-neutral-500 px-1">A senha deve ter pelo menos 8 caracteres. Opcional para profissionais.</p>
+              <p className="text-[10px] text-neutral-500 px-1">A senha deve ter pelo menos 8 caracteres. Obrigatória para qualquer novo usuário, inclusive profissional.</p>
             </div>
           )}
           <CustomSelect
@@ -775,7 +775,7 @@ const PasswordModal = memo(({ show, onClose, onSave, editingItem, form, setForm 
         <div className="p-4 bg-amber-500/10 border border-amber-500/20 rounded-2xl flex gap-3">
           <AlertCircle className="w-5 h-5 text-amber-500 shrink-0" />
           <p className="text-[10px] text-amber-200/70 font-medium leading-relaxed uppercase tracking-wider">
-            A nova senha deve ter pelo menos 6 caracteres. O usuário será desconectado se houver uma sessão ativa.
+            A nova senha deve ter pelo menos 8 caracteres. O usuário será desconectado se houver uma sessão ativa.
           </p>
         </div>
         <div className="space-y-4">
@@ -1583,18 +1583,9 @@ export default function Settings() {
       return;
     }
     if (!editingItem) {
-      // For non-professionals, password is required on creation
-      if (userForm.role !== 'professional') {
-        if (!userForm.password || userForm.password.length < 8) {
-          setSystemMessage({ type: 'error', text: 'O campo Senha é obrigatório para novos usuários e deve ter pelo menos 8 caracteres.' });
-          return;
-        }
-      } else {
-        // For professionals, password is optional but if provided must meet minimum length
-        if (userForm.password && userForm.password.length < 8) {
-          setSystemMessage({ type: 'error', text: 'A senha deve ter ao menos 8 caracteres.' });
-          return;
-        }
+      if (!userForm.password || userForm.password.length < 8) {
+        setSystemMessage({ type: 'error', text: 'O campo Senha é obrigatório para novos usuários e deve ter pelo menos 8 caracteres.' });
+        return;
       }
     }
     if (!userForm.cargo) {
@@ -1667,6 +1658,9 @@ export default function Settings() {
   const handleSavePassword = useCallback(async () => {
     if (!passwordForm.password || passwordForm.password !== passwordForm.confirmPassword) {
       return setSystemMessage({ type: 'error', text: 'As senhas não coincidem.' });
+    }
+    if (passwordForm.password.length < 8) {
+      return setSystemMessage({ type: 'error', text: 'A nova senha deve ter pelo menos 8 caracteres.' });
     }
     setIsGestaoLoading(true);
     try {
@@ -2701,8 +2695,6 @@ export default function Settings() {
                             <button onClick={() => handleOpenUserModal(u)} className="py-3 bg-[#0A0A0A] hover:bg-primary hover:text-secondary rounded-xl text-[10px] font-black uppercase tracking-widest transition-all">Editar</button>
                             {(() => {
                               const currentUser = getCurrentUser();
-                              if (u.role === 'professional') return null; // Profissionais não têm senha de acesso ao painel
-
                               let canChange = false;
                               if (currentUser?.role === 'superadmin') canChange = true;
                               else if (currentUser?.role === 'manager' && (u.role === 'professional' || u.role === 'manager')) canChange = true;

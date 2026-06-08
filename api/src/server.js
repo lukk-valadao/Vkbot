@@ -1454,17 +1454,13 @@ app.get('/api/users', async (req, res) => {
 
 app.post('/api/users', validateBody(userCreateSchema), async (req, res) => {
     const { name, email, password, role, company_id, professional_id, cargo } = req.body;
-    
-    // Se não for profissional, senha é obrigatória. 
-    // Se for profissional, autorizamos sem senha (será gerada uma aleatória interna).
 
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
-        
-        // Gerar hash da senha (ou senha aleatória inalcançável para profissionais sem senha)
-        const passwordToHash = password || crypto.randomBytes(32).toString('hex');
-        const password_hash = await bcrypt.hash(passwordToHash, 10);
+
+        // Todo novo usuário, inclusive profissional, precisa de senha explícita.
+        const password_hash = await bcrypt.hash(password, 10);
 
         let final_professional_id = professional_id || null;
         let final_company_id = company_id || null;
