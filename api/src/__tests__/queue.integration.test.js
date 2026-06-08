@@ -1,7 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('crypto');
 const { newDb } = require('pg-mem');
-const { selectNextProfessional } = require('../services/queueService');
+const { getQueueSnapshot, selectNextProfessional } = require('../services/queueService');
 
 // Use pg-mem in-memory Postgres for integration tests (isolated, no external DB)
 const mem = newDb();
@@ -18,6 +19,7 @@ async function resetQueueState() {
   const ids = TEST_PROFS.map(p => p.id);
   const placeholders = ids.map((_, i) => `$${i + 1}`).join(',');
   await pool.query(`DELETE FROM tanto_faz_assignments WHERE professional_id IN (${placeholders})`, ids);
+  await pool.query(`DELETE FROM appointments WHERE professional_id IN (${placeholders})`, ids);
   await pool.query("INSERT INTO tanto_faz_meta (id, current_round) VALUES (1,1) ON CONFLICT (id) DO UPDATE SET current_round = 1");
   await pool.query('UPDATE tanto_faz_meta SET current_round = 1 WHERE id = 1');
 }
@@ -31,10 +33,21 @@ async function ensureTestProfessionals() {
   }
 }
 
+async function insertAppointment({ professionalId, professionalName, appointmentDate, status, appointmentTime = '09:00', endTime = '09:30' }) {
+  await pool.query(
+    `INSERT INTO appointments (
+      id, phone_id, service_id, service_name, professional_id, professional_name,
+      appointment_date, appointment_time, end_time, duration_min, status, price, items, total_price
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,30,$10,0,'[]',0)`,
+    [crypto.randomUUID(), 'ph_test', 'svc_test', 'Svc Test', professionalId, professionalName, appointmentDate, appointmentTime, endTime, status]
+  );
+}
+
 async function cleanupTestProfessionals() {
   const ids = TEST_PROFS.map(p => p.id);
   const placeholders = ids.map((_, i) => `$${i + 1}`).join(',');
   await pool.query(`DELETE FROM tanto_faz_assignments WHERE professional_id IN (${placeholders})`, ids);
+  await pool.query(`DELETE FROM appointments WHERE professional_id IN (${placeholders})`, ids);
   await pool.query(`DELETE FROM professionals WHERE id IN (${placeholders})`, ids);
   await pool.query('UPDATE tanto_faz_meta SET current_round = 1 WHERE id = 1');
 }
@@ -74,6 +87,7 @@ test.before(async () => {
       appointment_time TIME,
       end_time TIME,
       duration_min INT,
+      status VARCHAR(30),
       price NUMERIC,
       items JSONB,
       total_price NUMERIC
@@ -164,12 +178,12 @@ test('5) Manual appointment (with professional_id) does not alter the queue', as
   const beforeCnt = Number(before.rows[0].cnt);
 
   // Insert appointment with manual professional_id (simulate external flow)
-  const apptId = require('crypto').randomUUID();
-  await pool.query(
-    `INSERT INTO appointments (id, phone_id, service_id, service_name, professional_id, professional_name, appointment_date, appointment_time, end_time, duration_min, price, items, total_price)
-     VALUES ($1,$2,$3,$4,$5,$6,CURRENT_DATE, '09:00', '09:30', 30, 0, '[]', 0)`,
-    [apptId, 'ph_test', 'svc_test', 'Svc Test', TEST_PROFS[0].id, TEST_PROFS[0].name]
-  );
+  await insertAppointment({
+    professionalId: TEST_PROFS[0].id,
+    professionalName: TEST_PROFS[0].name,
+    appointmentDate: '2026-06-01',
+    status: 'scheduled',
+  });
 
   const after = await pool.query(`SELECT COUNT(*)::int AS cnt FROM tanto_faz_assignments WHERE professional_id IN (${placeholders})`, ids);
   const afterCnt = Number(after.rows[0].cnt);
@@ -194,5 +208,90 @@ test('6) Selecting when no active professionals returns null (controlled)', asyn
     client.release();
     // restore
     await ensureTestProfessionals();
+  }
+});
+
+test('7) Round-robin stays theoretical while recommendation prefers lower operational load', async () => {
+  await resetQueueState();
+  await pool.query(`UPDATE professionals SET active = false WHERE id IN ($1, $2, $3)`, TEST_PROFS.map((professional) => professional.id));
+
+  const customProfs = [
+    { id: 'tf_davi', name: 'Davi' },
+    { id: 'tf_luciano', name: 'Luciano' },
+  ];
+
+  for (const professional of customProfs) {
+    await pool.query(
+      `INSERT INTO professionals (id, name, active) VALUES ($1, $2, true) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, active = true`,
+      [professional.id, professional.name]
+    );
+  }
+
+  await pool.query(
+    'INSERT INTO tanto_faz_assignments (round, professional_id, company_id) VALUES (1, $1, NULL)',
+    ['tf_davi']
+  );
+
+  await insertAppointment({
+    professionalId: 'tf_luciano',
+    professionalName: 'Luciano',
+    appointmentDate: '2026-06-01',
+    status: 'in_progress',
+  });
+  await insertAppointment({
+    professionalId: 'tf_luciano',
+    professionalName: 'Luciano',
+    appointmentDate: '2026-06-01',
+    status: 'scheduled',
+    appointmentTime: '10:00',
+    endTime: '10:30',
+  });
+  await insertAppointment({
+    professionalId: 'tf_davi',
+    professionalName: 'Davi',
+    appointmentDate: '2026-06-01',
+    status: 'scheduled',
+    appointmentTime: '11:00',
+    endTime: '11:30',
+  });
+
+  const snapshot = await getQueueSnapshot(pool, null, '2026-06-01');
+
+  assert.strictEqual(snapshot.da_vez_rodizio?.name, 'Luciano');
+  assert.strictEqual(snapshot.recomendado_agora?.name, 'Davi');
+
+  await pool.query("DELETE FROM appointments WHERE professional_id IN ('tf_davi', 'tf_luciano')");
+  await pool.query("DELETE FROM tanto_faz_assignments WHERE professional_id IN ('tf_davi', 'tf_luciano')");
+  await pool.query("DELETE FROM professionals WHERE id IN ('tf_davi', 'tf_luciano')");
+  await pool.query(`UPDATE professionals SET active = true WHERE id IN ($1, $2, $3)`, TEST_PROFS.map((professional) => professional.id));
+});
+
+test('8) Any appointment keeps persisting the chosen professional in tanto_faz_assignments', async () => {
+  await resetQueueState();
+
+  await insertAppointment({
+    professionalId: TEST_PROFS[0].id,
+    professionalName: TEST_PROFS[0].name,
+    appointmentDate: '2026-06-01',
+    status: 'in_progress',
+  });
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const chosen = await selectNextProfessional(client, null, '2026-06-01');
+    await client.query('COMMIT');
+
+    assert.ok(chosen, 'Any selection should choose a professional');
+
+    const persisted = await pool.query(
+      'SELECT round, professional_id FROM tanto_faz_assignments WHERE professional_id = $1 ORDER BY id DESC LIMIT 1',
+      [chosen.id]
+    );
+
+    assert.strictEqual(persisted.rowCount, 1, 'Chosen professional must be persisted in assignments');
+    assert.strictEqual(persisted.rows[0].professional_id, chosen.id);
+  } finally {
+    client.release();
   }
 });

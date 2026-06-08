@@ -44,20 +44,24 @@ const client = new Client({
 
 // === HANDLER DE MENSAGENS ===
 let messageHandler;
+let botReady = false;
 const internalPort = Number(process.env.BOT_INTERNAL_PORT || 3010);
 
 function normalizePhoneDigits(value) {
   return String(value || '').replace(/\D/g, '');
 }
 
-function getChatIdFromNumber(value) {
+function normalizeWhatsAppDigits(value) {
   const digits = normalizePhoneDigits(value);
-  return digits ? `${digits}@c.us` : null;
+  if (!digits) return '';
+  if (digits.startsWith('55')) return digits;
+  if (digits.length === 10 || digits.length === 11) return `55${digits}`;
+  return digits;
 }
 
 async function sendProfessionalNotification(payload = {}) {
-  const chatId = getChatIdFromNumber(payload.recipient);
-  if (!chatId) {
+  const digits = normalizeWhatsAppDigits(payload.recipient);
+  if (!digits) {
     throw new Error('invalid_recipient');
   }
 
@@ -65,13 +69,41 @@ async function sendProfessionalNotification(payload = {}) {
     throw new Error('invalid_message');
   }
 
-  const state = await client.getState().catch(() => null);
-  if (!state || state === 'UNPAIRED' || state === 'UNLAUNCHED') {
+  if (!botReady) {
     throw new Error('bot_not_ready');
   }
 
+  console.log('[BOT NOTIFY] Resolving WhatsApp recipient:', {
+    appointment_id: payload.appointment_id,
+    professional_id: payload.professional_id,
+    recipient: payload.recipient,
+    digits,
+  });
+
+  const numberId = await client.getNumberId(digits);
+  if (!numberId?._serialized) {
+    const error = new Error('whatsapp_number_not_found');
+    error.statusCode = 400;
+    error.responseBody = {
+      ok: false,
+      error: 'whatsapp_number_not_found',
+      message: 'Número não encontrado no WhatsApp',
+      recipient: digits,
+    };
+    throw error;
+  }
+
+  const chatId = numberId._serialized;
+  console.log('[BOT NOTIFY] Sending professional notification:', {
+    appointment_id: payload.appointment_id,
+    professional_id: payload.professional_id,
+    recipient: payload.recipient,
+    digits,
+    chatId,
+  });
+
   await client.sendMessage(chatId, payload.message);
-  return { recipient: chatId, delivered: true };
+  return { recipient: chatId, digits, delivered: true };
 }
 
 const internalServer = http.createServer((req, res) => {
@@ -97,15 +129,27 @@ const internalServer = http.createServer((req, res) => {
   });
 
   req.on('end', async () => {
+    let payload = {};
     try {
-      const payload = rawBody ? JSON.parse(rawBody) : {};
+      payload = rawBody ? JSON.parse(rawBody) : {};
       const result = await sendProfessionalNotification(payload);
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, ...result }));
+      res.end(JSON.stringify({ ok: true, success: true, ...result }));
     } catch (error) {
-      console.error('[BOT NOTIFY] Failed to send professional notification:', error.message);
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: error.message }));
+      const digits = normalizeWhatsAppDigits(payload?.recipient);
+      console.error('[BOT NOTIFY] Failed to send professional notification:', {
+        appointment_id: payload?.appointment_id,
+        professional_id: payload?.professional_id,
+        recipient: payload?.recipient,
+        digits,
+        error: error.message,
+        stack: error.stack,
+      });
+
+      const statusCode = error.statusCode || 500;
+      const responseBody = error.responseBody || { ok: false, error: error.message };
+      res.writeHead(statusCode, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(responseBody));
     }
   });
 });
@@ -117,6 +161,7 @@ client.on("message", async (msg) => {
 
 // === EVENTOS ===
 client.on("qr", async (qr) => {
+  botReady = false;
   console.log("📲 Escaneie o QR Code:");
   qrcodeTerminal.generate(qr, { small: true });
   
@@ -137,11 +182,13 @@ client.on("qr", async (qr) => {
 });
 
 client.on("ready", async () => {
+  botReady = true;
   console.log(`✅ ${CONFIGS.company?.empresa?.nome || 'Bot'} - Online!`);
   await db.updateBotStatus('online');
 });
 
 client.on("disconnected", async () => {
+    botReady = false;
     console.log("❌ Bot desconectado!");
     await db.updateBotStatus('offline');
     setTimeout(() => {

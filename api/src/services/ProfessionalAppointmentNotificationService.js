@@ -2,9 +2,69 @@ function normalizePhoneDigits(value) {
   return String(value || '').replace(/\D/g, '');
 }
 
+function normalizeWhatsAppDigits(value) {
+  const digits = normalizePhoneDigits(value);
+  if (!digits) return '';
+  if (digits.startsWith('55')) return digits;
+  if (digits.length === 10 || digits.length === 11) return `55${digits}`;
+  return digits;
+}
+
+function hasConfiguredAllowlist(env = {}) {
+  return resolveAllowlist(env).length > 0;
+}
+
+function isValidWhatsAppDigits(value) {
+  const digits = normalizeWhatsAppDigits(value);
+  return digits.length >= 10 && digits.length <= 15;
+}
+
+function parseBooleanEnv(value, defaultValue = false) {
+  if (value === undefined || value === null || value === '') return defaultValue;
+  const normalized = String(value).trim().toLowerCase();
+  if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
+  if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
+  return defaultValue;
+}
+
+function resolveNotificationProvider(env = {}) {
+  return String(
+    env.PROFESSIONAL_NOTIFICATION_PROVIDER ||
+    env.NOTIFICATION_PROVIDER ||
+    'disabled'
+  ).toLowerCase();
+}
+
+function resolveAllowlist(env = {}) {
+  const rawValue = env.WHATSAPP_NOTIFICATION_ALLOWLIST || env.WHATSAPP_ALLOWED_TEST_NUMBER || '';
+  return String(rawValue)
+    .split(/[;,]+/)
+    .map((entry) => entry.replace(/[^\d+]/g, ''))
+    .map(normalizeWhatsAppDigits)
+    .filter(Boolean);
+}
+
+function isRecipientAllowed(recipientDigits, env = {}) {
+  const allowlist = resolveAllowlist(env);
+  if (!allowlist.length) return true;
+  return allowlist.includes(normalizeWhatsAppDigits(recipientDigits));
+}
+
 function formatAppointmentDate(value) {
   if (!value) return '-';
-  const date = value instanceof Date ? value : new Date(`${value}T00:00:00`);
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return '-';
+    return value.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  }
+
+  const stringValue = String(value);
+  const dateMatch = stringValue.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateMatch) {
+    const [, year, month, day] = dateMatch;
+    return `${day}/${month}/${year}`;
+  }
+
+  const date = new Date(stringValue);
   if (Number.isNaN(date.getTime())) return String(value);
   return date.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
 }
@@ -15,6 +75,7 @@ function formatAppointmentTime(value) {
 }
 
 function buildNewAppointmentMessage(appointment) {
+  const totalValue = Number(appointment.total_price ?? appointment.price ?? 0);
   return [
     '💈 Novo agendamento confirmado!',
     '',
@@ -22,7 +83,8 @@ function buildNewAppointmentMessage(appointment) {
     `Serviço: ${appointment.service_name || '-'}`,
     `Data: ${formatAppointmentDate(appointment.appointment_date)}`,
     `Hora: ${formatAppointmentTime(appointment.appointment_time)}`,
-    `Valor: R$ ${Number(appointment.price || 0).toFixed(2)}`,
+    `Profissional: ${appointment.professional_name || '-'}`,
+    `Valor: R$ ${totalValue.toFixed(2)}`,
     '',
     `Origem: ${appointment.source || appointment.origin || '-'}`,
     `Preferência: ${appointment.professional_preference || (appointment.professional_id ? 'explicit' : 'any')}`,
@@ -63,6 +125,10 @@ class ProfessionalAppointmentNotificationService {
   async notifyAppointmentEvent(appointmentInput, type = 'new_appointment') {
     const appointment = await this.loadAppointment(appointmentInput);
     if (!appointment?.id || !appointment.professional_id) {
+      this.logger.info?.('[NOTIFY] Skipping professional notification: missing appointment or professional', {
+        appointmentId: appointmentInput?.id || null,
+        type,
+      });
       return { status: 'skipped', reason: 'missing_professional_or_appointment' };
     }
 
@@ -75,13 +141,18 @@ class ProfessionalAppointmentNotificationService {
       return this.logSkipped(appointment, 'professional_not_found');
     }
 
+    appointment.professional_name = appointment.professional_name || professional.name || null;
+
     if (professional.notify_new_appointments === false) {
       return this.logSkipped(appointment, 'professional_opted_out', professional);
     }
 
-    const recipientDigits = normalizePhoneDigits(professional.whatsapp_number || professional.phone || '');
+    const recipientDigits = normalizeWhatsAppDigits(professional.whatsapp_number || professional.phone || '');
     if (!recipientDigits) {
       return this.logSkipped(appointment, 'missing_professional_phone', professional);
+    }
+    if (!isValidWhatsAppDigits(recipientDigits)) {
+      return this.logSkipped(appointment, 'invalid_professional_phone', professional, type, recipientDigits);
     }
 
     const logRow = await this.createPendingLog(appointment, professional, recipientDigits, type);
@@ -89,7 +160,11 @@ class ProfessionalAppointmentNotificationService {
       return { status: 'skipped', reason: 'duplicate_notification', duplicate: true };
     }
 
-    const provider = String(this.env.NOTIFICATION_PROVIDER || 'disabled').toLowerCase();
+    const provider = resolveNotificationProvider(this.env);
+    const notificationsEnabled = parseBooleanEnv(
+      this.env.PROFESSIONAL_NOTIFICATIONS_ENABLED,
+      provider !== 'disabled'
+    );
     const message = type === 'rescheduled_appointment'
       ? buildRescheduledAppointmentMessage(appointment)
       : buildNewAppointmentMessage(appointment);
@@ -108,6 +183,17 @@ class ProfessionalAppointmentNotificationService {
         return { status: 'skipped', reason: 'provider_disabled' };
       }
 
+      if (!notificationsEnabled) {
+        await this.markLogAs(logRow.id, 'skipped', { provider, error: 'professional_notifications_disabled', payload });
+        this.logger.info?.('[NOTIFY] Professional notifications disabled by config', {
+          appointmentId: appointment.id,
+          professionalId: professional.id,
+          type,
+          provider,
+        });
+        return { status: 'skipped', reason: 'professional_notifications_disabled' };
+      }
+
       if (provider === 'mock') {
         await this.markLogAs(logRow.id, 'sent', { provider, payload, sentAt: new Date().toISOString() });
         return { status: 'sent', simulated: true };
@@ -118,18 +204,31 @@ class ProfessionalAppointmentNotificationService {
         return { status: 'failed', reason: 'unsupported_provider' };
       }
 
-      const allowlist = normalizePhoneDigits(this.env.WHATSAPP_ALLOWED_TEST_NUMBER || '');
-      if (this.env.NODE_ENV !== 'production' && allowlist && recipientDigits !== allowlist) {
-        await this.markLogAs(logRow.id, 'skipped', { provider, reason: 'number_not_allowlisted', payload });
+      if (hasConfiguredAllowlist(this.env) && !isRecipientAllowed(recipientDigits, this.env)) {
+        await this.markLogAs(logRow.id, 'skipped', { provider, error: 'number_not_allowlisted', payload });
         return { status: 'skipped', reason: 'number_not_allowlisted' };
       }
 
-      await this.sendViaBot(payload);
+      const botResult = await this.sendViaBot(payload);
       await this.markLogAs(logRow.id, 'sent', { provider, payload, sentAt: new Date().toISOString() });
+      this.logger.info?.('[NOTIFY] Professional notification sent', {
+        appointmentId: appointment.id,
+        professionalId: professional.id,
+        type,
+        provider,
+        recipient: recipientDigits,
+        botResult,
+      });
       return { status: 'sent' };
     } catch (error) {
       await this.markLogAs(logRow.id, 'failed', { provider, error: error.message, payload });
-      this.logger.error('[NOTIFY] Failed to notify professional:', error.message);
+      this.logger.error('[NOTIFY] Failed to notify professional:', error.message, {
+        appointmentId: appointment.id,
+        professionalId: professional.id,
+        type,
+        provider,
+        recipient: recipientDigits,
+      });
       return { status: 'failed', reason: error.message };
     }
   }
@@ -159,6 +258,9 @@ class ProfessionalAppointmentNotificationService {
       service_name: appointment.service_name || null,
       appointment_date: appointment.appointment_date || null,
       appointment_time: appointment.appointment_time || null,
+      professional_name: appointment.professional_name || null,
+      total_price: appointment.total_price ?? appointment.price ?? null,
+      source: appointment.source || appointment.origin || null,
     });
 
     const isNewAppointment = type === 'new_appointment';
@@ -183,12 +285,18 @@ class ProfessionalAppointmentNotificationService {
     return result.rows[0] || null;
   }
 
-  async logSkipped(appointment, reason, professional = null, type = 'new_appointment') {
+  async logSkipped(appointment, reason, professional = null, type = 'new_appointment', recipientOverride = null) {
+    this.logger.info?.('[NOTIFY] Skipping professional notification', {
+      appointmentId: appointment?.id || null,
+      professionalId: professional?.id || appointment?.professional_id || null,
+      type,
+      reason,
+    });
     await this.pool.query(
       `INSERT INTO appointment_notifications (
         appointment_id, professional_id, type, channel, recipient, status, payload, error_message, created_at
       ) VALUES ($1, $2, $3, 'whatsapp', $4, 'skipped', $5, $6, CURRENT_TIMESTAMP)
-      ON CONFLICT (appointment_id, professional_id, type) DO UPDATE SET
+      ON CONFLICT (appointment_id, professional_id, type) WHERE type = 'new_appointment' DO UPDATE SET
         status = EXCLUDED.status,
         payload = EXCLUDED.payload,
         error_message = EXCLUDED.error_message`,
@@ -196,7 +304,7 @@ class ProfessionalAppointmentNotificationService {
         appointment.id,
         professional?.id || appointment.professional_id || null,
         type,
-        normalizePhoneDigits(professional?.whatsapp_number || professional?.phone || ''),
+        recipientOverride || normalizeWhatsAppDigits(professional?.whatsapp_number || professional?.phone || ''),
         JSON.stringify({ reason, type }),
         reason,
       ]
@@ -204,7 +312,7 @@ class ProfessionalAppointmentNotificationService {
     return { status: 'skipped', reason };
   }
 
-  async markLogAs(logId, status, { provider, payload, error, sentAt } = {}) {
+  async markLogAs(logId, status, { provider, payload, error, reason, sentAt } = {}) {
     await this.pool.query(
       `UPDATE appointment_notifications
        SET status = $2::varchar,
@@ -212,7 +320,7 @@ class ProfessionalAppointmentNotificationService {
            error_message = $4::text,
            sent_at = CASE WHEN $2::varchar = 'sent' THEN COALESCE($5::timestamp, CURRENT_TIMESTAMP) ELSE sent_at END
        WHERE id = $1`,
-      [logId, status, payload ? JSON.stringify({ provider, ...payload }) : null, error || null, sentAt || null]
+      [logId, status, payload ? JSON.stringify({ provider, ...payload }) : null, error || reason || null, sentAt || null]
     );
   }
 
@@ -250,5 +358,12 @@ module.exports = {
   buildNotificationMessage: buildNewAppointmentMessage,
   buildNewAppointmentMessage,
   buildRescheduledAppointmentMessage,
+  parseBooleanEnv,
+  resolveAllowlist,
+  resolveNotificationProvider,
+  isRecipientAllowed,
+  isValidWhatsAppDigits,
+  hasConfiguredAllowlist,
   normalizePhoneDigits,
+  normalizeWhatsAppDigits,
 };

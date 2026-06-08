@@ -23,7 +23,9 @@ O Barber Bot automatiza fluxos de atendimento, agendamento, galeria de cortes, n
 - Atendimento via WhatsApp com fluxos configuraveis
 - Agendamento por servico, profissional, data e horario
 - Painel administrativo para leads, agenda, galeria, usuarios e configuracoes
-- Notificacoes internas para eventos relevantes do bot
+- Notificacoes de profissionais via WhatsApp com log de status e retry interno
+- Atualizacao de agenda e reagendamento com fluxo de notificacao ao profissional
+- Endpoint operacional de fila real: `GET /api/professionals/queue-status`
 - Exportacao de leads em PDF/CSV/e-mail
 - Explorador administrativo de banco com validacao de identificadores
 - Camada basica de inteligencia para fallback e sugestoes
@@ -74,6 +76,10 @@ Preencha os valores reais no `.env`. Nao commite `.env`. Variaveis importantes:
 - `JWT_SECRET`
 - `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_NAME`, `DB_PORT`
 - `ADMIN_API_KEY`
+- `BOT_INTERNAL_URL`
+- `NOTIFICATION_PROVIDER` ou `PROFESSIONAL_NOTIFICATION_PROVIDER`
+- `PROFESSIONAL_NOTIFICATIONS_ENABLED`
+- `WHATSAPP_ALLOWED_TEST_NUMBER` ou `WHATSAPP_NOTIFICATION_ALLOWLIST`
 - `SESSION_ENCRYPTION_KEY`
 - `OPENROUTER_API_KEY`, se a IA estiver habilitada
 

@@ -463,11 +463,210 @@ class MessageHandler {
   }
 
   _formatDateLabel(dateStr) {
-    return new Date(`${dateStr}T00:00:00`).toLocaleDateString('pt-BR', {
+    if (!dateStr) return '-';
+
+    if (dateStr instanceof Date) {
+      if (Number.isNaN(dateStr.getTime())) return '-';
+      return new Date(
+        dateStr.getUTCFullYear(),
+        dateStr.getUTCMonth(),
+        dateStr.getUTCDate()
+      ).toLocaleDateString('pt-BR', {
+        weekday: 'short',
+        day: '2-digit',
+        month: '2-digit'
+      });
+    }
+
+    const match = String(dateStr).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return String(dateStr);
+    const [, year, month, day] = match;
+    return new Date(Number(year), Number(month) - 1, Number(day)).toLocaleDateString('pt-BR', {
       weekday: 'short',
       day: '2-digit',
       month: '2-digit'
     });
+  }
+
+  _getSaoPauloToday() {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  }
+
+  _addDays(dateStr, days) {
+    const match = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return dateStr;
+    const [, year, month, day] = match;
+    const date = new Date(Number(year), Number(month) - 1, Number(day));
+    date.setDate(date.getDate() + days);
+    const yyyy = date.getFullYear();
+    const mm = String(date.getMonth() + 1).padStart(2, '0');
+    const dd = String(date.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
+  _formatCurrency(value) {
+    const amount = Number(value || 0);
+    return amount.toLocaleString('pt-BR', {
+      style: 'currency',
+      currency: 'BRL',
+    });
+  }
+
+  _formatProfessionalStatusLabel(status) {
+    const labels = {
+      scheduled: 'Agendado',
+      confirmed: 'Confirmado',
+      waiting: 'Aguardando',
+      calling: 'Chamando',
+      in_progress: 'Em atendimento',
+      completed: 'Concluído',
+      cancelled: 'Cancelado',
+      no_show: 'Não compareceu',
+    };
+    return labels[String(status || '').toLowerCase()] || 'Agendado';
+  }
+
+  _formatProfessionalAgendaEntries(appointments = []) {
+    return appointments.map((appointment, index) => (
+      `${index + 1}. ${this._formatDateLabel(appointment.appointment_date)} às ${String(appointment.appointment_time || '').slice(0, 5)}\n` +
+      `   👤 Cliente: ${appointment.customer_name || 'Cliente'}\n` +
+      `   ✂️ Serviço: ${appointment.service_name || 'Serviço'}\n` +
+      `   📌 Status: ${this._formatProfessionalStatusLabel(appointment.status)}`
+    )).join('\n\n');
+  }
+
+  _formatProfessionalServiceLines(services = [], { limit = null, numbered = false } = {}) {
+    const sliced = Array.isArray(services) ? services.slice(0, limit || services.length) : [];
+    if (!sliced.length) {
+      return numbered ? '1. Nenhum serviço concluído ainda.' : '• Nenhum serviço concluído ainda.';
+    }
+
+    return sliced.map((service, index) => {
+      const prefix = numbered ? `${index + 1}.` : '•';
+      return `${prefix} ${service.service_name || 'Serviço'} (${Number(service.quantity || 0)})`;
+    }).join('\n');
+  }
+
+  _formatProfessionalFinanceMessage(title, finance = {}, options = {}) {
+    const summary = finance.summary || {};
+    const services = finance.services || [];
+    const professionalName = summary.professional_name || options.professionalName || 'Profissional';
+    const totalAtendimentos = Number(summary.total_atendimentos || 0);
+    const periodLine = options.periodLine ? `\nPeríodo:\n${options.periodLine}\n` : '';
+    const servicesTitle = options.servicesTitle || 'Serviços realizados';
+    const servicesLines = this._formatProfessionalServiceLines(services, {
+      limit: options.serviceLimit || null,
+      numbered: Boolean(options.numberedServices),
+    });
+
+    return `${title}\n\n` +
+      `Profissional: ${professionalName}\n\n` +
+      `Atendimentos concluídos: ${totalAtendimentos}\n\n` +
+      `Valor Bruto: ${this._formatCurrency(summary.valor_bruto)}\n` +
+      `Comissão: ${this._formatCurrency(summary.comissao)}\n` +
+      `Líquido: ${this._formatCurrency(summary.liquido)}\n\n` +
+      `${servicesTitle}:\n${servicesLines}\n\n` +
+      `Ticket médio: ${this._formatCurrency(summary.ticket_medio)}` +
+      `${periodLine}\n0️⃣ Voltar`;
+  }
+
+  _buildPhoneCandidates(value) {
+    const digits = String(value || '').replace(/\D/g, '');
+    if (!digits) return [];
+
+    const candidates = new Set([digits]);
+    if (digits.startsWith('55') && digits.length > 11) {
+      candidates.add(digits.slice(2));
+    }
+    if (!digits.startsWith('55') && (digits.length === 10 || digits.length === 11)) {
+      candidates.add(`55${digits}`);
+    }
+
+    const localDigits = digits.startsWith('55') ? digits.slice(2) : digits;
+    if (localDigits.length === 10) {
+      candidates.add(`${localDigits.slice(0, 2)}9${localDigits.slice(2)}`);
+    }
+    if (localDigits.length === 11 && localDigits[2] === '9') {
+      candidates.add(`${localDigits.slice(0, 2)}${localDigits.slice(3)}`);
+    }
+    if (digits.startsWith('55')) {
+      if (digits.length === 12) {
+        candidates.add(`55${localDigits.slice(0, 2)}9${localDigits.slice(2)}`);
+      }
+      if (digits.length === 13 && digits[4] === '9') {
+        candidates.add(`55${localDigits.slice(0, 2)}${localDigits.slice(3)}`);
+      }
+    }
+    return Array.from(candidates);
+  }
+
+  async _resolveIncomingPhone(msg) {
+    const from = String(msg?.from || '');
+    const rawFromDigits = from.replace(/\D/g, '');
+    let rawPhone = rawFromDigits;
+
+    try {
+      const contact = typeof msg?.getContact === 'function' ? await msg.getContact() : null;
+      if (contact?.number) {
+        rawPhone = String(contact.number);
+      } else if (contact?.id?.user) {
+        rawPhone = String(contact.id.user);
+      }
+    } catch (error) {
+      console.warn('[PRO_MENU_LOOKUP] Failed to resolve contact number:', error.message);
+    }
+
+    const normalizedPhone = String(rawPhone || '').replace(/\D/g, '');
+    const candidates = this._buildPhoneCandidates(normalizedPhone);
+
+    console.log('[PRO_MENU_LOOKUP]', {
+      from,
+      rawPhone,
+      normalizedPhone,
+      candidates,
+    });
+
+    return {
+      from,
+      rawPhone,
+      normalizedPhone,
+      candidates,
+    };
+  }
+
+  async _openProfessionalArea(client, msg, estado) {
+    const identity = await this._resolveIncomingPhone(msg);
+    const professional = await db.getProfessionalByWhatsApp(identity.normalizedPhone || identity.rawPhone || msg.from);
+    if (!professional) {
+      return this._send(client, msg.from, '❌ Este número não está vinculado a nenhum profissional ativo.');
+    }
+
+    const activeProfessionalId = estado.contexto?.professional_session?.professional_id;
+    if ((estado.etapa === 'aguardando_area_profissional_submenu' || estado.etapa === 'aguardando_area_profissional_retorno') && activeProfessionalId === professional.id) {
+      return this._handleProfessionalArea(client, msg.from, estado);
+    }
+
+    estado.contexto.professional_candidate = {
+      professional_id: professional.id,
+      professional_name: professional.name,
+      user_id: professional.user_id,
+      user_name: professional.user_name,
+      lookup_phone: identity.normalizedPhone || identity.rawPhone || null,
+    };
+    estado.etapa = 'autenticacao_area_profissional';
+    return this._send(client, msg.from, `🔐 *Acesso do Profissional*\n\nOlá, *${professional.name}*.\nDigite sua senha profissional para abrir sua agenda.\n\n0️⃣ Voltar ao menu`);
+  }
+
+  _handleProfessionalArea(client, chatId, estado) {
+    const professionalName = estado.contexto?.professional_session?.professional_name || 'Profissional';
+    estado.etapa = 'aguardando_area_profissional_submenu';
+    const msg = `💼 *Menu do Profissional*\n\nOlá, *${professionalName}*.\n\n1️⃣ Agenda de hoje\n2️⃣ Agenda da semana\n3️⃣ Próximos atendimentos\n4️⃣ Faturamento de hoje\n5️⃣ Faturamento da semana\n0️⃣ Sair`;
+    return this._send(client, chatId, msg);
   }
 
   _getServiceByInput(texto) {
@@ -793,14 +992,6 @@ class MessageHandler {
         bookingFor: booking.bookingFor || null
       });
 
-      // Notifica o Dashboard (Som de PING específico para agendamento)
-      this._notifyDashboard('NEW_APPOINTMENT', {
-        cliente: estado.nome,
-        servico: service.name || service.nome,
-        data: slot.date,
-        hora: slot.start,
-        profissional: slot.professionalName
-      });
     } catch (err) {
       console.error('❌ Falha ao processar agendamento final:', err.message);
       return this._send(client, msg.from, '⚠️ Tive um problema técnico ao confirmar seu agendamento. Por favor, tente novamente em alguns instantes ou fale com um atendente.');
@@ -904,8 +1095,13 @@ class MessageHandler {
         }
         
         if (possiblePhone && possiblePhone.length >= 10) {
-           estado.contexto.telefone_sugerido = possiblePhone;
-           return this._send(client, msg.from, `Perfeito! Vejo que seu WhatsApp é *${this._formatarTelefone(possiblePhone)}*.\n\nPodemos manter este número para contato?\n\n1 - Sim\n2 - Não, informar outro`);
+           const owner = await db.findPhoneOwner(possiblePhone, { excludeCustomerPhoneId: msg.from });
+           if (!owner) {
+             estado.contexto.telefone_sugerido = possiblePhone;
+             return this._send(client, msg.from, `Perfeito! Vejo que seu WhatsApp é *${this._formatarTelefone(possiblePhone)}*.\n\nPodemos manter este número para contato?\n\n1 - Sim\n2 - Não, informar outro`);
+           }
+           delete estado.contexto.telefone_sugerido;
+           return this._send(client, msg.from, `Esse número já está vinculado a outro cadastro no sistema. Por segurança, me informe *outro WhatsApp* com DDD (ex: 11 99999-9999):`);
         } else {
            return this._send(client, msg.from, `Perfeito! Agora, por favor, me informe seu *número de WhatsApp* com DDD (ex: 11 99999-9999):`);
         }
@@ -926,8 +1122,13 @@ class MessageHandler {
         }
         
         if (possiblePhone && possiblePhone.length >= 10) {
-           estado.contexto.telefone_sugerido = possiblePhone;
-           return this._send(client, msg.from, `Feito, *${estado.nome}*! Vejo que seu WhatsApp é *${this._formatarTelefone(possiblePhone)}*.\n\nPodemos manter este número para contato?\n\n1 - Sim\n2 - Não, informar outro`);
+           const owner = await db.findPhoneOwner(possiblePhone, { excludeCustomerPhoneId: msg.from });
+           if (!owner) {
+             estado.contexto.telefone_sugerido = possiblePhone;
+             return this._send(client, msg.from, `Feito, *${estado.nome}*! Vejo que seu WhatsApp é *${this._formatarTelefone(possiblePhone)}*.\n\nPodemos manter este número para contato?\n\n1 - Sim\n2 - Não, informar outro`);
+           }
+           delete estado.contexto.telefone_sugerido;
+           return this._send(client, msg.from, `Esse número já está vinculado a outro cadastro no sistema. Por segurança, me informe *outro WhatsApp* com DDD (ex: 11 99999-9999):`);
         } else {
            return this._send(client, msg.from, `Feito, *${estado.nome}*! Agora, por favor, me informe seu *número de WhatsApp* com DDD (ex: 11 99999-9999):`);
         }
@@ -950,7 +1151,12 @@ class MessageHandler {
       if (!this._validarTelefone(texto)) {
         return this._send(client, msg.from, `Número inválido. 😅 Por favor, envie seu WhatsApp com DDD (apenas números):`);
       }
-      estado.contexto.registro_whatsapp = this._extrairNumero(texto);
+      const normalizedPhone = this._extrairNumero(texto);
+      const owner = await db.findPhoneOwner(normalizedPhone, { excludeCustomerPhoneId: msg.from });
+      if (owner) {
+        return this._send(client, msg.from, `Esse número já pertence a outro cadastro. Por segurança, envie *outro WhatsApp* com DDD:`);
+      }
+      estado.contexto.registro_whatsapp = normalizedPhone;
       estado.passo_atual = 3;
       return this._send(client, msg.from, `Ótimo! Para finalizar, crie um *PIN numérico de acesso* para sua futura área do cliente (ex: 1234, mínimo 4 dígitos):`);
     }
@@ -989,16 +1195,7 @@ class MessageHandler {
         bookingFor: booking.bookingFor || null
       });
 
-      // 3. Notifica Dashboard
-      this._notifyDashboard('NEW_APPOINTMENT', {
-        cliente: estado.nome,
-        servico: service.name || service.nome,
-        data: slot.date,
-        hora: slot.start,
-        profissional: slot.professionalName
-      });
-
-      // 4. Mensagem final
+      // 3. Mensagem final
       this.atualizarMetrica('fluxos_concluidos');
       const confirmedMsg = '✅ *Agendamento Confirmado e Cadastro Realizado!* 🚀\n\n' +
         `Serviço: ${service.name || service.nome}\n` +
@@ -1016,6 +1213,10 @@ class MessageHandler {
 
     } catch (err) {
       console.error('❌ Falha ao finalizar agendamento com registro:', err.message);
+      if (err.code === 'PHONE_ALREADY_IN_USE') {
+        estado.passo_atual = 2;
+        return this._send(client, msg.from, 'Esse WhatsApp já está em uso por outro cadastro. Por segurança, me envie *outro número* com DDD para continuar:');
+      }
       return this._send(client, msg.from, '⚠️ Tive um problema técnico ao finalizar seu cadastro e agendamento. Por favor, fale com um atendente.');
     }
   }
@@ -1623,6 +1824,10 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
     const textoNorm = this._normalizar(texto);
     const palavrasNorm = textoNorm.split(/\s+/).filter(Boolean);
 
+    if (textoLower === '/pro' || textoNorm === 'pro') {
+      return this._openProfessionalArea(client, msg, estado);
+    }
+
     // UX-01: Reapresenta entrada rápida para cliente cadastrado em saudações no estado de menu
     if (estado.etapa === 'menu' && !estado.fluxo_atual) {
       const dict = this._getConversationalDict();
@@ -2160,6 +2365,130 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
       return this._send(client, msg.from, "Digite *0* para voltar à lista ou *00* para o menu inicial. 🔙");
     }
 
+    if (estado.etapa === 'autenticacao_area_profissional') {
+      if (texto === '0') {
+        estado.etapa = 'menu';
+        delete estado.contexto.professional_candidate;
+        delete estado.contexto.professional_session;
+        return this._enviarMenu(client, msg.from, estado);
+      }
+
+      try {
+        const lookupPhone = estado.contexto?.professional_candidate?.lookup_phone || msg.from;
+        const authResult = await db.authenticateProfessionalSession(lookupPhone, texto.trim());
+        if (!authResult?.professional_id) {
+          return this._send(client, msg.from, '❌ Senha profissional incorreta. Tente novamente ou digite 0 para voltar.');
+        }
+
+        estado.contexto.professional_session = {
+          professional_id: authResult.professional_id,
+          professional_name: authResult.professional_name,
+          user_id: authResult.user_id,
+          user_name: authResult.user_name,
+          authenticated_at: new Date().toISOString(),
+        };
+        delete estado.contexto.professional_candidate;
+        return this._handleProfessionalArea(client, msg.from, estado);
+      } catch (error) {
+        return this._send(client, msg.from, '⚠️ Não consegui validar seu acesso profissional agora. Tente novamente em instantes.');
+      }
+    }
+
+    if (estado.etapa === 'aguardando_area_profissional_submenu') {
+      const professionalId = estado.contexto?.professional_session?.professional_id;
+      if (!professionalId) {
+        estado.etapa = 'menu';
+        return this._enviarMenu(client, msg.from, estado);
+      }
+
+      if (num === '1') {
+        const today = this._getSaoPauloToday();
+        const appointments = await db.getProfessionalAppointmentsForDate(professionalId, today);
+        estado.etapa = 'aguardando_area_profissional_retorno';
+        if (!appointments.length) {
+          return this._send(client, msg.from, `📅 *Agenda de hoje*\n\nNenhum atendimento ativo para ${this._formatDateLabel(today)}.\n\n0️⃣ Voltar`);
+        }
+        return this._send(client, msg.from, `📅 *Agenda de hoje*\n\n${this._formatProfessionalAgendaEntries(appointments)}\n\n0️⃣ Voltar`);
+      }
+
+      if (num === '2') {
+        const startDate = this._getSaoPauloToday();
+        const endDate = this._addDays(startDate, 6);
+        const appointments = await db.getProfessionalAppointmentsByDateRange(professionalId, startDate, endDate);
+        estado.etapa = 'aguardando_area_profissional_retorno';
+        if (!appointments.length) {
+          return this._send(client, msg.from, `🗓️ *Agenda da semana*\n\nNenhum atendimento ativo entre ${this._formatDateLabel(startDate)} e ${this._formatDateLabel(endDate)}.\n\n0️⃣ Voltar`);
+        }
+        return this._send(client, msg.from, `🗓️ *Agenda da semana*\n\n${this._formatProfessionalAgendaEntries(appointments)}\n\n0️⃣ Voltar`);
+      }
+
+      if (num === '3') {
+        const appointments = await db.getProfessionalUpcomingAppointments(professionalId, 5);
+        estado.etapa = 'aguardando_area_profissional_retorno';
+        if (!appointments.length) {
+          return this._send(client, msg.from, '⏭️ *Próximos atendimentos*\n\nNenhum próximo atendimento encontrado.\n\n0️⃣ Voltar');
+        }
+        return this._send(client, msg.from, `⏭️ *Próximos atendimentos*\n\n${this._formatProfessionalAgendaEntries(appointments)}\n\n0️⃣ Voltar`);
+      }
+
+      if (num === '4') {
+        const today = this._getSaoPauloToday();
+        try {
+          const finance = await db.getProfessionalFinanceSummary(professionalId, today, today);
+          estado.etapa = 'aguardando_area_profissional_retorno';
+          return this._send(
+            client,
+            msg.from,
+            this._formatProfessionalFinanceMessage('💰 *Faturamento de Hoje*', finance, {
+              professionalName: estado.contexto?.professional_session?.professional_name,
+              servicesTitle: 'Serviços realizados',
+            })
+          );
+        } catch (error) {
+          return this._send(client, msg.from, '⚠️ Não consegui consultar o faturamento de hoje agora. Tente novamente em instantes.');
+        }
+      }
+
+      if (num === '5') {
+        const startDate = this._getSaoPauloToday();
+        const endDate = this._addDays(startDate, 6);
+        try {
+          const finance = await db.getProfessionalFinanceSummary(professionalId, startDate, endDate);
+          estado.etapa = 'aguardando_area_profissional_retorno';
+          return this._send(
+            client,
+            msg.from,
+            this._formatProfessionalFinanceMessage('📈 *Faturamento da Semana*', finance, {
+              professionalName: estado.contexto?.professional_session?.professional_name,
+              servicesTitle: 'Serviços mais vendidos',
+              serviceLimit: 3,
+              numberedServices: true,
+              periodLine: `${this._formatDateLabel(startDate)} até ${this._formatDateLabel(endDate)}`,
+            })
+          );
+        } catch (error) {
+          return this._send(client, msg.from, '⚠️ Não consegui consultar o faturamento da semana agora. Tente novamente em instantes.');
+        }
+      }
+
+      if (num === '0') {
+        estado.etapa = 'menu';
+        delete estado.contexto.professional_candidate;
+        delete estado.contexto.professional_session;
+        return this._send(client, msg.from, 'Saindo do menu profissional.\n\nDigite "menu" para voltar às opções.');
+      }
+
+      return this._handleProfessionalArea(client, msg.from, estado);
+    }
+
+    if (estado.etapa === 'aguardando_area_profissional_retorno') {
+      if (num === '0') {
+        return this._handleProfessionalArea(client, msg.from, estado);
+      }
+
+      return this._send(client, msg.from, 'Digite 0 para voltar ao menu profissional.');
+    }
+
     // 🆕 ÁREA DO CLIENTE
     if (estado.etapa === 'autenticacao_area_cliente') {
       if (texto === '0') {
@@ -2255,7 +2584,10 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
         estado.etapa = 'area_cliente_dados';
         return this._handleMeusDados(client, msg.from, estado);
       } catch (e) {
-        return this._send(client, msg.from, "Erro ao atualizar telefone. Pode ser que este número já esteja cadastrado.");
+        if (e.code === 'PHONE_ALREADY_IN_USE') {
+          return this._send(client, msg.from, "Esse número já está vinculado a outro cadastro. Por segurança, envie *outro WhatsApp* com DDD ou digite 0 para cancelar.");
+        }
+        return this._send(client, msg.from, "Erro ao atualizar telefone. Tente novamente em instantes.");
       }
     }
 

@@ -48,6 +48,7 @@ const {
   addAppointmentItem,
   completeAppointment,
   getFinanceStats,
+  getProfessionalFinanceSnapshot,
 } = require('./services/appointmentFinanceApiService');
 const { ProfessionalAppointmentNotificationService } = require('./services/ProfessionalAppointmentNotificationService');
 
@@ -656,6 +657,86 @@ function normalizeProfessionalContactInput(input = {}) {
     };
 }
 
+function buildPhoneCandidates(value) {
+    const digits = normalizePhoneDigits(value);
+    if (!digits) return [];
+
+    const candidates = new Set([digits]);
+    if (digits.startsWith('55') && digits.length > 11) {
+        candidates.add(digits.slice(2));
+    }
+    if (!digits.startsWith('55') && (digits.length === 10 || digits.length === 11)) {
+        candidates.add(`55${digits}`);
+    }
+
+    const localDigits = digits.startsWith('55') ? digits.slice(2) : digits;
+    if (localDigits.length === 10) {
+        candidates.add(`${localDigits.slice(0, 2)}9${localDigits.slice(2)}`);
+    }
+    if (localDigits.length === 11 && localDigits[2] === '9') {
+        candidates.add(`${localDigits.slice(0, 2)}${localDigits.slice(3)}`);
+    }
+    if (digits.startsWith('55')) {
+        if (digits.length === 12) {
+            candidates.add(`55${localDigits.slice(0, 2)}9${localDigits.slice(2)}`);
+        }
+        if (digits.length === 13 && digits[4] === '9') {
+            candidates.add(`55${localDigits.slice(0, 2)}${localDigits.slice(3)}`);
+        }
+    }
+    return Array.from(candidates);
+}
+
+async function findPhoneOwner(poolOrClient, phoneValue, { excludeProfessionalId = null, excludeCustomerPhoneId = null } = {}) {
+    const candidates = buildPhoneCandidates(phoneValue);
+    if (!candidates.length) return null;
+
+    const professionalRes = await poolOrClient.query(
+        `SELECT
+            'professional' AS owner_type,
+            p.id AS owner_id,
+            p.name AS owner_name
+         FROM professionals p
+         WHERE regexp_replace(COALESCE(NULLIF(p.whatsapp_number, ''), NULLIF(p.phone, ''), ''), '\\D', '', 'g') = ANY($1::text[])
+           AND ($2::text IS NULL OR p.id <> $2)
+         LIMIT 1`,
+        [candidates, excludeProfessionalId]
+    );
+    if (professionalRes.rowCount > 0) {
+        return professionalRes.rows[0];
+    }
+
+    const customerRes = await poolOrClient.query(
+        `SELECT
+            'customer' AS owner_type,
+            c.phone_id AS owner_id,
+            c.name AS owner_name
+         FROM customers c
+         WHERE (
+            regexp_replace(COALESCE(c.whatsapp, ''), '\\D', '', 'g') = ANY($1::text[])
+            OR (
+                c.phone_id LIKE '%@c.us'
+                AND regexp_replace(c.phone_id, '\\D', '', 'g') = ANY($1::text[])
+            )
+         )
+           AND ($2::text IS NULL OR c.phone_id <> $2)
+         LIMIT 1`,
+        [candidates, excludeCustomerPhoneId]
+    );
+    return customerRes.rows[0] || null;
+}
+
+async function assertPhoneAvailable(poolOrClient, phoneValue, options = {}) {
+    const owner = await findPhoneOwner(poolOrClient, phoneValue, options);
+    if (!owner) return true;
+
+    const error = new Error('This WhatsApp/phone number is already linked to another record.');
+    error.statusCode = 409;
+    error.code = 'PHONE_ALREADY_IN_USE';
+    error.owner = owner;
+    throw error;
+}
+
 const NotificationService = require('./services/NotificationService');
 
 async function recordSecurityEvent(req, eventInput) {
@@ -688,6 +769,27 @@ async function recordSecurityEvent(req, eventInput) {
 function trackSecurityEvent(req, eventInput) {
     recordSecurityEvent(req, eventInput).catch((err) => {
         console.error('[SHADOWSEC] Failed to track security event:', err.message);
+    });
+}
+
+function broadcastNewAppointmentEvent(appointment) {
+    if (!appointment?.id) return;
+
+    NotificationService.broadcast({
+        type: 'NEW_APPOINTMENT',
+        data: {
+            id: appointment.id,
+            cliente: appointment.customer_name || null,
+            servico: appointment.service_name || null,
+            data: appointment.appointment_date || null,
+            hora: String(appointment.appointment_time || '').slice(0, 5) || null,
+            profissional: appointment.professional_name || null,
+            profissional_id: appointment.professional_id || null,
+            valor: appointment.total_price ?? appointment.price ?? null,
+            origem: appointment.origin || appointment.source || null,
+            source: appointment.source || null,
+        },
+        timestamp: new Date(),
     });
 }
 
@@ -828,6 +930,101 @@ app.post('/api/internal/notify', validateBody(internalNotifySchema), async (req,
     
     NotificationService.broadcast({ type, data, timestamp: new Date() });
     res.json({ success: true });
+});
+
+app.post('/api/internal/professionals/authenticate', async (req, res) => {
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!phone || !password) {
+        return res.status(400).json({ error: 'phone_and_password_required' });
+    }
+
+    try {
+        const candidates = buildPhoneCandidates(phone);
+        if (!candidates.length) {
+            return res.status(400).json({ error: 'invalid_phone' });
+        }
+
+        const result = await pool.query(
+            `SELECT
+                p.id AS professional_id,
+                p.name AS professional_name,
+                p.role AS professional_role,
+                p.whatsapp_number,
+                p.phone,
+                p.active AS professional_active,
+                u.id AS user_id,
+                u.name AS user_name,
+                u.role AS user_role,
+                u.password_hash,
+                u.active AS user_active
+             FROM professionals p
+             INNER JOIN users u ON u.professional_id = p.id
+             WHERE p.active = true
+               AND u.active = true
+               AND u.role = 'professional'
+               AND regexp_replace(COALESCE(NULLIF(p.whatsapp_number, ''), NULLIF(p.phone, ''), ''), '\\D', '', 'g') = ANY($1::text[])
+             ORDER BY p.updated_at DESC NULLS LAST, p.created_at DESC NULLS LAST
+             LIMIT 1`,
+            [candidates]
+        );
+
+        if (result.rowCount === 0) {
+            return res.status(404).json({ error: 'professional_not_found' });
+        }
+
+        const professional = result.rows[0];
+        const passwordMatches = professional.password_hash
+            ? await bcrypt.compare(password, professional.password_hash)
+            : false;
+
+        if (!passwordMatches) {
+            return res.status(401).json({ error: 'invalid_password' });
+        }
+
+        return res.json({
+            ok: true,
+            professional_id: professional.professional_id,
+            professional_name: professional.professional_name,
+            professional_role: professional.professional_role,
+            user_id: professional.user_id,
+            user_name: professional.user_name,
+            whatsapp_number: professional.whatsapp_number,
+            phone: professional.phone,
+        });
+    } catch (err) {
+        console.error('[API] Failed to authenticate professional via internal endpoint', err.message);
+        return res.status(500).json({ error: 'failed_to_authenticate_professional' });
+    }
+});
+
+app.get('/api/internal/professionals/:professionalId/finance-summary', async (req, res) => {
+    const professionalId = typeof req.params?.professionalId === 'string' ? req.params.professionalId.trim() : '';
+    const startDate = typeof req.query?.startDate === 'string' ? req.query.startDate.trim() : '';
+    const endDate = typeof req.query?.endDate === 'string' ? req.query.endDate.trim() : '';
+
+    if (!professionalId || !startDate || !endDate) {
+        return res.status(400).json({ error: 'professional_id_and_period_required' });
+    }
+
+    try {
+        const finance = await getProfessionalFinanceSnapshot(pool, {
+            professionalId,
+            startDate,
+            endDate,
+        });
+
+        return res.json({
+            professional_id: professionalId,
+            start_date: startDate,
+            end_date: endDate,
+            ...finance,
+        });
+    } catch (err) {
+        console.error('[API] Failed to fetch professional finance summary', err.message);
+        return res.status(500).json({ error: 'failed_to_fetch_professional_finance_summary' });
+    }
 });
 
 // === SHADOWSEC SECURITY OBSERVABILITY ===
@@ -1360,6 +1557,7 @@ app.post('/api/appointments', async (req, res) => {
         );
 
         await client.query('COMMIT');
+        broadcastNewAppointmentEvent(insertRes.rows[0]);
         professionalAppointmentNotificationService.notifyNewAppointment(insertRes.rows[0]).catch((notifyErr) => {
             console.error('[NOTIFY] Failed after appointment creation:', notifyErr.message);
         });
@@ -1492,6 +1690,7 @@ app.post('/api/attendance-queue/walk-in', async (req, res) => {
         );
 
         await client.query('COMMIT');
+        broadcastNewAppointmentEvent(insertRes.rows[0]);
         professionalAppointmentNotificationService.notifyNewAppointment(insertRes.rows[0]).catch((notifyErr) => {
             console.error('[NOTIFY] Failed after walk-in creation:', notifyErr.message);
         });
@@ -1646,6 +1845,9 @@ app.post('/api/professionals', validateBody(professionalSchema.required({ id: tr
     const { id, name, role, specialties, active, working_hours, metadata, default_service_commission_percent, default_product_commission_percent } = req.body;
     try {
         const contact = normalizeProfessionalContactInput(req.body);
+        if (contact.whatsappNumber) {
+            await assertPhoneAvailable(pool, contact.whatsappNumber, { excludeProfessionalId: id });
+        }
         const result = await pool.query(
             'INSERT INTO professionals (id, name, role, phone, whatsapp_number, notify_new_appointments, specialties, active, working_hours, default_service_commission_percent, default_product_commission_percent, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *',
             [
@@ -1674,6 +1876,9 @@ app.put('/api/professionals/:id', validateBody(professionalSchema.omit({ id: tru
     const { name, role, specialties, active, working_hours, metadata, default_service_commission_percent, default_product_commission_percent } = req.body;
     try {
         const contact = normalizeProfessionalContactInput(req.body);
+        if (contact.whatsappNumber) {
+            await assertPhoneAvailable(pool, contact.whatsappNumber, { excludeProfessionalId: req.params.id });
+        }
         const result = await pool.query(
             'UPDATE professionals SET name = $1, role = $2, phone = $3, whatsapp_number = $4, notify_new_appointments = $5, specialties = $6, active = $7, working_hours = $8, default_service_commission_percent = $9, default_product_commission_percent = $10, metadata = $11, updated_at = CURRENT_TIMESTAMP WHERE id = $12 RETURNING *',
             [

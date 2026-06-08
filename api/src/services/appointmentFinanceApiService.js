@@ -461,6 +461,129 @@ const getFinanceStats = async (pool, filters = {}) => {
   };
 };
 
+const getProfessionalFinanceSnapshot = async (pool, filters = {}) => {
+  const { professionalId, startDate, endDate } = filters;
+  if (!professionalId) {
+    throw new Error('professionalId is required');
+  }
+
+  const params = [professionalId];
+  let query = `WHERE a.status = 'completed' AND a.professional_id = $1`;
+
+  if (startDate && endDate) {
+    params.push(startDate);
+    query += ` AND a.appointment_date >= $${params.length}`;
+    params.push(endDate);
+    query += ` AND a.appointment_date <= $${params.length}`;
+  }
+
+  const summaryQuery = `
+        WITH filtered_appointments AS (
+            SELECT
+                a.id,
+                a.professional_id,
+                COALESCE(NULLIF(a.professional_name, ''), p.name, 'Desconhecido') AS professional_name,
+                COALESCE(NULLIF(a.service_name, ''), 'Serviço') AS service_name,
+                COALESCE(a.total_price, 0) AS total_price,
+                COALESCE(a.price, 0) AS service_price,
+                COALESCE(a.items, '[]'::jsonb) AS items
+            FROM appointments a
+            LEFT JOIN professionals p ON p.id = a.professional_id
+            ${query}
+        ),
+        appointment_item_presence AS (
+            SELECT DISTINCT appointment_id
+            FROM appointment_financial_items
+        ),
+        appointment_totals AS (
+            SELECT
+                fa.id AS appointment_id,
+                MAX(fa.professional_name) AS professional_name,
+                COALESCE(SUM(afi.gross_amount), 0) AS gross_amount,
+                COALESCE(SUM(afi.commission_amount), 0) AS commission_amount
+            FROM filtered_appointments fa
+            INNER JOIN appointment_financial_items afi ON afi.appointment_id = fa.id
+            GROUP BY fa.id
+
+            UNION ALL
+
+            SELECT
+                fa.id AS appointment_id,
+                MAX(fa.professional_name) AS professional_name,
+                COALESCE(NULLIF(fa.total_price, 0), fa.service_price, 0) AS gross_amount,
+                0::numeric AS commission_amount
+            FROM filtered_appointments fa
+            LEFT JOIN appointment_item_presence aip ON aip.appointment_id = fa.id
+            WHERE aip.appointment_id IS NULL
+            GROUP BY fa.id, fa.total_price, fa.service_price
+        ),
+        service_totals AS (
+            SELECT
+                COALESCE(NULLIF(afi.description, ''), fa.service_name, 'Serviço') AS service_name,
+                COALESCE(SUM(afi.quantity), 0) AS quantity_sold
+            FROM filtered_appointments fa
+            INNER JOIN appointment_financial_items afi
+                ON afi.appointment_id = fa.id
+               AND afi.item_type = 'service'
+            GROUP BY COALESCE(NULLIF(afi.description, ''), fa.service_name, 'Serviço')
+
+            UNION ALL
+
+            SELECT
+                fa.service_name,
+                COUNT(*)::numeric AS quantity_sold
+            FROM filtered_appointments fa
+            LEFT JOIN appointment_item_presence aip ON aip.appointment_id = fa.id
+            WHERE aip.appointment_id IS NULL
+            GROUP BY fa.service_name
+        ),
+        merged_service_totals AS (
+            SELECT
+                service_name,
+                COALESCE(SUM(quantity_sold), 0) AS quantity_sold
+            FROM service_totals
+            GROUP BY service_name
+        )
+        SELECT
+            jsonb_build_object(
+                'professional_id', $1::text,
+                'professional_name', COALESCE(MAX(appointment_totals.professional_name), 'Profissional'),
+                'total_atendimentos', COUNT(*),
+                'valor_bruto', COALESCE(SUM(appointment_totals.gross_amount), 0),
+                'comissao', COALESCE(SUM(appointment_totals.commission_amount), 0),
+                'liquido', COALESCE(SUM(appointment_totals.commission_amount), 0),
+                'ticket_medio', CASE
+                    WHEN COUNT(*) > 0 THEN ROUND(COALESCE(SUM(appointment_totals.gross_amount), 0) / COUNT(*), 2)
+                    ELSE 0
+                END
+            ) AS summary,
+            COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'service_name', service_name,
+                    'quantity', quantity_sold
+                ) ORDER BY quantity_sold DESC, service_name ASC)
+                FROM merged_service_totals
+            ), '[]'::jsonb) AS services
+        FROM appointment_totals
+    `;
+
+  const result = await pool.query(summaryQuery, params);
+  const row = result.rows[0] || {};
+
+  return {
+    summary: row.summary || {
+      professional_id: professionalId,
+      professional_name: 'Profissional',
+      total_atendimentos: 0,
+      valor_bruto: 0,
+      comissao: 0,
+      liquido: 0,
+      ticket_medio: 0,
+    },
+    services: row.services || [],
+  };
+};
+
 module.exports = {
   appointmentWithFinancialsSelect,
   insertAppointmentFinancialItems,
@@ -468,4 +591,5 @@ module.exports = {
   addAppointmentItem,
   completeAppointment,
   getFinanceStats,
+  getProfessionalFinanceSnapshot,
 };

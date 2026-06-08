@@ -1,6 +1,47 @@
 const { Pool } = require('pg');
 const { SessionEncryption } = require('../security/sessionEncryption');
 
+function normalizePhoneDigits(value) {
+    return String(value || '').replace(/\D/g, '');
+}
+
+function buildPhoneCandidates(value) {
+    const digits = normalizePhoneDigits(value);
+    if (!digits) return [];
+
+    const candidates = new Set([digits]);
+    if (digits.startsWith('55') && digits.length > 11) {
+        candidates.add(digits.slice(2));
+    }
+    if (!digits.startsWith('55') && (digits.length === 10 || digits.length === 11)) {
+        candidates.add(`55${digits}`);
+    }
+
+    const localDigits = digits.startsWith('55') ? digits.slice(2) : digits;
+    if (localDigits.length === 10) {
+        candidates.add(`${localDigits.slice(0, 2)}9${localDigits.slice(2)}`);
+    }
+    if (localDigits.length === 11 && localDigits[2] === '9') {
+        candidates.add(`${localDigits.slice(0, 2)}${localDigits.slice(3)}`);
+    }
+    if (digits.startsWith('55')) {
+        if (digits.length === 12) {
+            candidates.add(`55${localDigits.slice(0, 2)}9${localDigits.slice(2)}`);
+        }
+        if (digits.length === 13 && digits[4] === '9') {
+            candidates.add(`55${localDigits.slice(0, 2)}${localDigits.slice(3)}`);
+        }
+    }
+    return Array.from(candidates);
+}
+
+function createPhoneConflictError(owner) {
+    const error = new Error('phone_already_in_use');
+    error.code = 'PHONE_ALREADY_IN_USE';
+    error.owner = owner || null;
+    return error;
+}
+
 class DatabaseService {
     constructor() {
         this.pool = new Pool({
@@ -192,7 +233,7 @@ class DatabaseService {
             query = 'UPDATE bot_status SET status = $1, qr_code = $2, last_update = CURRENT_TIMESTAMP WHERE id = 1';
             values = [status, qr_code];
         } else {
-            query = 'UPDATE bot_status SET status = $1, last_update = CURRENT_TIMESTAMP WHERE id = 1';
+            query = 'UPDATE bot_status SET status = $1, qr_code = NULL, last_update = CURRENT_TIMESTAMP WHERE id = 1';
             values = [status];
         }
 
@@ -223,6 +264,148 @@ class DatabaseService {
         } catch (error) {
             console.error('Erro ao obter profissionais do DB:', error.message);
             return [];
+        }
+    }
+
+    async getProfessionalByWhatsApp(phoneIdOrNumber) {
+        try {
+            const candidates = buildPhoneCandidates(String(phoneIdOrNumber || '').replace('@c.us', ''));
+            if (!candidates.length) return null;
+
+            const query = `
+                SELECT
+                    p.id,
+                    p.name,
+                    p.role,
+                    p.phone,
+                    p.whatsapp_number,
+                    p.active,
+                    u.id AS user_id,
+                    u.name AS user_name,
+                    u.role AS user_role,
+                    u.active AS user_active
+                FROM professionals p
+                INNER JOIN users u ON u.professional_id = p.id
+                WHERE p.active = true
+                  AND u.active = true
+                  AND u.role = 'professional'
+                  AND regexp_replace(COALESCE(NULLIF(p.whatsapp_number, ''), NULLIF(p.phone, ''), ''), '\\D', '', 'g') = ANY($1::text[])
+                ORDER BY p.updated_at DESC NULLS LAST, p.created_at DESC NULLS LAST
+                LIMIT 1
+            `;
+
+            const result = await this.pool.query(query, [candidates]);
+            return result.rows[0] || null;
+        } catch (error) {
+            console.error('Erro ao obter profissional pelo WhatsApp:', error.message);
+            return null;
+        }
+    }
+
+    async findPhoneOwner(phoneIdOrNumber, { excludeCustomerPhoneId = null, excludeProfessionalId = null } = {}) {
+        const candidates = buildPhoneCandidates(phoneIdOrNumber);
+        if (!candidates.length) return null;
+
+        try {
+            const customerQuery = `
+                SELECT
+                    'customer' AS owner_type,
+                    c.phone_id AS owner_id,
+                    c.name AS owner_name,
+                    c.whatsapp AS owner_phone
+                FROM customers c
+                WHERE (
+                    regexp_replace(COALESCE(c.whatsapp, ''), '\\D', '', 'g') = ANY($1::text[])
+                    OR (
+                        c.phone_id LIKE '%@c.us'
+                        AND regexp_replace(c.phone_id, '\\D', '', 'g') = ANY($1::text[])
+                    )
+                )
+                  AND ($2::text IS NULL OR c.phone_id <> $2)
+                LIMIT 1
+            `;
+            const customerRes = await this.pool.query(customerQuery, [candidates, excludeCustomerPhoneId]);
+            if (customerRes.rowCount > 0) {
+                return customerRes.rows[0];
+            }
+
+            const professionalQuery = `
+                SELECT
+                    'professional' AS owner_type,
+                    p.id AS owner_id,
+                    p.name AS owner_name,
+                    COALESCE(NULLIF(p.whatsapp_number, ''), NULLIF(p.phone, '')) AS owner_phone
+                FROM professionals p
+                WHERE regexp_replace(COALESCE(NULLIF(p.whatsapp_number, ''), NULLIF(p.phone, ''), ''), '\\D', '', 'g') = ANY($1::text[])
+                  AND ($2::text IS NULL OR p.id <> $2)
+                LIMIT 1
+            `;
+            const professionalRes = await this.pool.query(professionalQuery, [candidates, excludeProfessionalId]);
+            return professionalRes.rows[0] || null;
+        } catch (error) {
+            console.error('Erro ao verificar dono do telefone:', error.message);
+            throw error;
+        }
+    }
+
+    async assertPhoneAvailable(phoneIdOrNumber, options = {}) {
+        const owner = await this.findPhoneOwner(phoneIdOrNumber, options);
+        if (owner) {
+            throw createPhoneConflictError(owner);
+        }
+        return true;
+    }
+
+    async authenticateProfessionalSession(phoneIdOrNumber, password) {
+        const axios = require('axios');
+        const fs = require('fs');
+        const isDocker = fs.existsSync('/.dockerenv') || process.env.DB_HOST === 'db';
+        const apiBaseUrl = isDocker ? 'http://api:3001' : 'http://localhost:3001';
+        const apiKey = process.env.ADMIN_API_KEY;
+
+        try {
+            const response = await axios.post(`${apiBaseUrl}/api/internal/professionals/authenticate`, {
+                phone: String(phoneIdOrNumber || '').replace('@c.us', ''),
+                password,
+            }, {
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-api-key': apiKey,
+                },
+                timeout: 4000,
+            });
+            return response.data || null;
+        } catch (error) {
+            if (error.response?.status === 401 || error.response?.status === 404) {
+                return null;
+            }
+            console.error('Erro ao autenticar profissional via API:', error.response?.data || error.message);
+            throw error;
+        }
+    }
+
+    async getProfessionalFinanceSummary(professionalId, startDate, endDate) {
+        const axios = require('axios');
+        const fs = require('fs');
+        const isDocker = fs.existsSync('/.dockerenv') || process.env.DB_HOST === 'db';
+        const apiBaseUrl = isDocker ? 'http://api:3001' : 'http://localhost:3001';
+        const apiKey = process.env.ADMIN_API_KEY;
+
+        try {
+            const response = await axios.get(`${apiBaseUrl}/api/internal/professionals/${encodeURIComponent(professionalId)}/finance-summary`, {
+                params: {
+                    startDate,
+                    endDate,
+                },
+                headers: {
+                    'x-api-key': apiKey,
+                },
+                timeout: 4000,
+            });
+            return response.data || null;
+        } catch (error) {
+            console.error('Erro ao obter faturamento do profissional via API:', error.response?.data || error.message);
+            throw error;
         }
     }
 
@@ -399,6 +582,9 @@ class DatabaseService {
             RETURNING *
         `;
         try {
+            if (whatsapp) {
+                await this.assertPhoneAvailable(whatsapp, { excludeCustomerPhoneId: phone_id });
+            }
             const result = await this.pool.query(query, [phone_id, name, email, password_hash, whatsapp, JSON.stringify(preferences), JSON.stringify(metadata)]);
             return result.rows[0];
         } catch (error) {
@@ -456,6 +642,64 @@ class DatabaseService {
             return result.rows;
         } catch (error) {
             console.error('Erro ao obter agendamentos ativos do cliente:', error.message);
+            return [];
+        }
+    }
+
+    async getProfessionalAppointmentsForDate(professionalId, date) {
+        try {
+            const query = `
+                SELECT *
+                FROM appointments
+                WHERE professional_id = $1
+                  AND appointment_date = $2
+                  AND status IN ('scheduled', 'confirmed', 'waiting', 'calling', 'in_progress')
+                ORDER BY appointment_time ASC
+            `;
+            const result = await this.pool.query(query, [professionalId, date]);
+            return result.rows;
+        } catch (error) {
+            console.error('Erro ao obter agenda do profissional por data:', error.message);
+            return [];
+        }
+    }
+
+    async getProfessionalAppointmentsByDateRange(professionalId, startDate, endDate) {
+        try {
+            const query = `
+                SELECT *
+                FROM appointments
+                WHERE professional_id = $1
+                  AND appointment_date BETWEEN $2 AND $3
+                  AND status IN ('scheduled', 'confirmed', 'waiting', 'calling', 'in_progress')
+                ORDER BY appointment_date ASC, appointment_time ASC
+            `;
+            const result = await this.pool.query(query, [professionalId, startDate, endDate]);
+            return result.rows;
+        } catch (error) {
+            console.error('Erro ao obter agenda do profissional por período:', error.message);
+            return [];
+        }
+    }
+
+    async getProfessionalUpcomingAppointments(professionalId, limit = 5) {
+        try {
+            const query = `
+                SELECT *
+                FROM appointments
+                WHERE professional_id = $1
+                  AND status IN ('scheduled', 'confirmed', 'waiting', 'calling', 'in_progress')
+                  AND (
+                    appointment_date > CURRENT_DATE OR
+                    (appointment_date = CURRENT_DATE AND appointment_time >= CURRENT_TIME)
+                  )
+                ORDER BY appointment_date ASC, appointment_time ASC
+                LIMIT $2
+            `;
+            const result = await this.pool.query(query, [professionalId, limit]);
+            return result.rows;
+        } catch (error) {
+            console.error('Erro ao obter próximos agendamentos do profissional:', error.message);
             return [];
         }
     }
@@ -530,6 +774,7 @@ class DatabaseService {
         }
         
         if (whatsapp) {
+            await this.assertPhoneAvailable(whatsapp, { excludeCustomerPhoneId: phoneId });
             query += `, whatsapp = $${count++}`;
             values.push(whatsapp);
         }

@@ -62,8 +62,8 @@ CREATE TABLE public.appointments (
 
 CREATE TABLE public.appointment_financial_items (
     id serial PRIMARY KEY,
-    appointment_id uuid NOT NULL REFERENCES public.appointments(id),
-    professional_id character varying(50) NOT NULL REFERENCES public.professionals(id),
+    appointment_id uuid NOT NULL,
+    professional_id character varying(50) NOT NULL,
     item_type character varying(20) NOT NULL,
     item_id character varying(50),
     description text NOT NULL,
@@ -583,6 +583,12 @@ ALTER TABLE ONLY public.appointments
 ALTER TABLE ONLY public.appointments
     ADD CONSTRAINT appointments_professional_id_fkey FOREIGN KEY (professional_id) REFERENCES public.professionals(id) ON DELETE SET NULL;
 
+ALTER TABLE ONLY public.appointment_financial_items
+    ADD CONSTRAINT appointment_financial_items_appointment_id_fkey FOREIGN KEY (appointment_id) REFERENCES public.appointments(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.appointment_financial_items
+    ADD CONSTRAINT appointment_financial_items_professional_id_fkey FOREIGN KEY (professional_id) REFERENCES public.professionals(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY public.audit_logs
     ADD CONSTRAINT audit_logs_professional_id_fkey FOREIGN KEY (professional_id) REFERENCES public.professionals(id) ON DELETE SET NULL;
 
@@ -612,4 +618,3 @@ ALTER TABLE ONLY public.users
 
 ALTER TABLE ONLY public.users
     ADD CONSTRAINT users_professional_id_fkey FOREIGN KEY (professional_id) REFERENCES public.professionals(id) ON DELETE SET NULL;
-

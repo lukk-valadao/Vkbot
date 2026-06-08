@@ -51,3 +51,48 @@ test('getLastCompletedAppointmentByPhone returns null when no history', async ()
     db.pool.query = originalQuery;
   }
 });
+
+test('findPhoneOwner returns professional when number is already linked', async () => {
+  const originalQuery = db.pool.query;
+  let callCount = 0;
+  db.pool.query = async (_text, params) => {
+    callCount += 1;
+    assert.deepEqual(
+      [...params[0]].sort(),
+      ['4195662156', '41995662156', '554195662156', '5541995662156'].sort()
+    );
+    if (callCount === 1) {
+      return {
+        rowCount: 1,
+        rows: [{ owner_type: 'professional', owner_id: 'barba_negra', owner_name: 'barba Negra' }],
+      };
+    }
+    return { rowCount: 0, rows: [] };
+  };
+
+  try {
+    const owner = await db.findPhoneOwner('+55 (41) 99566-2156');
+    assert.equal(owner.owner_type, 'professional');
+    assert.equal(owner.owner_id, 'barba_negra');
+  } finally {
+    db.pool.query = originalQuery;
+  }
+});
+
+test('saveCustomer rejects whatsapp already linked to another record', async () => {
+  const originalFindPhoneOwner = db.findPhoneOwner;
+  db.findPhoneOwner = async () => ({ owner_type: 'professional', owner_id: 'barba_negra', owner_name: 'barba Negra' });
+
+  try {
+    await assert.rejects(
+      () => db.saveCustomer({
+        phone_id: '5511999990000@c.us',
+        name: 'Oslo',
+        whatsapp: '41995662156',
+      }),
+      (error) => error.code === 'PHONE_ALREADY_IN_USE'
+    );
+  } finally {
+    db.findPhoneOwner = originalFindPhoneOwner;
+  }
+});

@@ -336,6 +336,52 @@ function ProfessionalLegend({ professionals, queueStatus, todayQueue, selectedQu
     in_progress: { label: 'Atendimento', tone: 'bg-pink-500/10 text-pink-300 border-pink-500/20' },
   };
 
+  const queueProfessionalRows = Array.isArray(queueStatus?.professionals) ? queueStatus.professionals : [];
+  const recommendedId = queueStatus?.recomendado_agora?.id || queueStatus?.da_vez_rodizio?.id || queueStatus?.da_vez?.id || null;
+
+  const getOperationalSummary = (professional) => {
+    const counts = professional?.counts || {};
+
+    if ((counts.in_progress || 0) > 0 || professional?.has_in_progress) {
+      return {
+        label: 'Em atendimento',
+        detail: counts.in_progress ? `${counts.in_progress} ativo${counts.in_progress > 1 ? 's' : ''}` : 'Ocupado agora',
+        tone: 'bg-pink-500/10 text-pink-300 border-pink-500/20',
+      };
+    }
+
+    if ((counts.calling || 0) > 0) {
+      return {
+        label: 'Chamando',
+        detail: `${counts.calling} na chamada`,
+        tone: 'bg-amber-500/10 text-amber-300 border-amber-500/20',
+      };
+    }
+
+    if ((counts.waiting || 0) > 0) {
+      return {
+        label: 'Aguardando',
+        detail: `${counts.waiting} em espera`,
+        tone: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20',
+      };
+    }
+
+    if ((professional?.weighted_load || 0) > 0 || (counts.scheduled || 0) > 0 || (counts.confirmed || 0) > 0) {
+      const scheduledLoad = (counts.scheduled || 0) + (counts.confirmed || 0);
+      return {
+        label: 'Aguardando',
+        detail: scheduledLoad > 0 ? `${scheduledLoad} na agenda` : 'Carga leve',
+        tone: 'bg-sky-500/10 text-sky-300 border-sky-500/20',
+      };
+    }
+
+    return {
+      label: 'Livre',
+      detail: 'Sem carga agora',
+      tone: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20',
+    };
+  };
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
       {/* 1. FILA REAL DE ATENDIMENTO CONTÁBIL DO DIA */}
@@ -452,9 +498,15 @@ function ProfessionalLegend({ professionals, queueStatus, todayQueue, selectedQu
             </h4>
             <div className="space-y-3">
               <div className="flex justify-between items-center text-xs">
-                <span className="text-neutral-500 uppercase tracking-wider text-[10px] font-bold">Da vez:</span>
+                <span className="text-neutral-500 uppercase tracking-wider text-[10px] font-bold">Da vez no rodízio:</span>
                 <span className="font-bold text-cyan-300 bg-cyan-500/10 px-2.5 py-1 rounded-lg">
-                  {queueStatus.da_vez ? queueStatus.da_vez.name : '—'}
+                  {queueStatus.da_vez_rodizio?.name || queueStatus.da_vez?.name || '—'}
+                </span>
+              </div>
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-neutral-500 uppercase tracking-wider text-[10px] font-bold">Recomendado agora:</span>
+                <span className="font-bold text-emerald-300 bg-emerald-500/10 px-2.5 py-1 rounded-lg">
+                  {queueStatus.recomendado_agora?.name || queueStatus.da_vez_rodizio?.name || queueStatus.da_vez?.name || '—'}
                 </span>
               </div>
               <div className="flex justify-between items-center text-xs">
@@ -474,6 +526,61 @@ function ProfessionalLegend({ professionals, queueStatus, todayQueue, selectedQu
                 </span>
               </div>
             </div>
+
+            {queueProfessionalRows.length > 0 && (
+              <div className="mt-4 border-t border-[#262626] pt-4">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">Carga operacional</span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-600">Peso</span>
+                </div>
+                <div className="space-y-2">
+                  {queueProfessionalRows.map((professional) => {
+                    const summary = getOperationalSummary(professional);
+                    const profColor = getProfessionalColor(professional.id || professional.name);
+                    const isRecommended = professional.id === recommendedId;
+
+                    return (
+                      <div
+                        key={professional.id || professional.name}
+                        className={`rounded-xl border px-3 py-2 transition-colors ${
+                          isRecommended
+                            ? 'border-emerald-500/30 bg-emerald-500/10'
+                            : 'border-[#262626] bg-white/[0.02]'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold uppercase ${profColor.bg} ${profColor.text} ${profColor.border}`}>
+                                {professional.name}
+                              </span>
+                              {isRecommended && (
+                                <span className="text-[9px] font-black uppercase tracking-wider text-emerald-300 bg-emerald-500/15 border border-emerald-500/25 px-1.5 py-0.5 rounded-md">
+                                  Recomendado
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-neutral-500 mt-1">{summary.detail}</p>
+                          </div>
+                          <div className="text-right flex-shrink-0">
+                            <div className="text-white font-black text-sm leading-none">{professional.weighted_load ?? 0}</div>
+                            <div className="text-[9px] uppercase tracking-wider text-neutral-500 mt-1">Peso</div>
+                          </div>
+                        </div>
+                        <div className="mt-2 flex items-center justify-between gap-2">
+                          <span className={`px-2 py-0.5 rounded-md border text-[9px] font-black uppercase tracking-wider ${summary.tone}`}>
+                            {summary.label}
+                          </span>
+                          <span className="text-[10px] text-neutral-500">
+                            {(professional.active_appointments ?? 0) > 0 ? `${professional.active_appointments} item(ns)` : 'Sem itens'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </section>

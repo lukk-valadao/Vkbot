@@ -6,6 +6,7 @@ const {
   completeAppointment,
   fetchAppointmentWithFinancials,
   getFinanceStats,
+  getProfessionalFinanceSnapshot,
 } = require('../services/appointmentFinanceApiService');
 
 test('addAppointmentItem saves item in appointment_financial_items and ignores frontend totals', async () => {
@@ -317,4 +318,61 @@ test('fetchAppointmentWithFinancials keeps legacy appointments available with em
   assert.equal(result.total_price, 60);
   assert.equal(result.price, 40);
   assert.deepEqual(result.appointment_financial_items, []);
+});
+
+test('getProfessionalFinanceSnapshot returns completed-only summary and ranked services', async () => {
+  const pool = {
+    async query(text, params) {
+      assert.match(text, /a\.status = 'completed'/);
+      assert.deepEqual(params, ['prof-001', '2026-06-01', '2026-06-07']);
+      return {
+        rows: [{
+          summary: {
+            professional_id: 'prof-001',
+            professional_name: 'Ana',
+            total_atendimentos: 2,
+            valor_bruto: 150,
+            comissao: 60,
+            liquido: 60,
+            ticket_medio: 75,
+          },
+          services: [
+            { service_name: 'Corte', quantity: 2 },
+            { service_name: 'Barba', quantity: 1 },
+          ],
+        }],
+      };
+    },
+  };
+
+  const result = await getProfessionalFinanceSnapshot(pool, {
+    professionalId: 'prof-001',
+    startDate: '2026-06-01',
+    endDate: '2026-06-07',
+  });
+
+  assert.equal(result.summary.professional_name, 'Ana');
+  assert.equal(result.summary.total_atendimentos, 2);
+  assert.equal(result.summary.comissao, 60);
+  assert.equal(result.summary.liquido, 60);
+  assert.equal(result.services[0].service_name, 'Corte');
+});
+
+test('getProfessionalFinanceSnapshot falls back to zeros when no appointments exist', async () => {
+  const pool = {
+    async query() {
+      return { rows: [] };
+    },
+  };
+
+  const result = await getProfessionalFinanceSnapshot(pool, {
+    professionalId: 'prof-empty',
+    startDate: '2026-06-01',
+    endDate: '2026-06-07',
+  });
+
+  assert.equal(result.summary.professional_id, 'prof-empty');
+  assert.equal(result.summary.total_atendimentos, 0);
+  assert.equal(result.summary.valor_bruto, 0);
+  assert.deepEqual(result.services, []);
 });

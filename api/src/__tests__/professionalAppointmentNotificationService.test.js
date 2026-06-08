@@ -4,6 +4,12 @@ const {
   ProfessionalAppointmentNotificationService,
   buildNotificationMessage,
   buildRescheduledAppointmentMessage,
+  isRecipientAllowed,
+  parseBooleanEnv,
+  resolveAllowlist,
+  resolveNotificationProvider,
+  isValidWhatsAppDigits,
+  normalizeWhatsAppDigits,
 } = require('../services/ProfessionalAppointmentNotificationService');
 
 function createFakePool({ appointments = [], professionals = [] } = {}) {
@@ -127,6 +133,7 @@ test('buildNotificationMessage renders booking details for the professional', ()
     service_name: 'Combo Total',
     appointment_date: '2026-06-02',
     appointment_time: '11:00:00',
+    professional_name: 'Luciano',
     price: 80,
     source: 'web',
     professional_preference: 'any',
@@ -135,6 +142,7 @@ test('buildNotificationMessage renders booking details for the professional', ()
   assert.match(message, /Oslo/);
   assert.match(message, /Combo Total/);
   assert.match(message, /11:00/);
+  assert.match(message, /Luciano/);
   assert.match(message, /R\$ 80\.00/);
 });
 
@@ -149,6 +157,26 @@ test('buildRescheduledAppointmentMessage renders updated schedule details', () =
   assert.match(message, /Agendamento atualizado/);
   assert.match(message, /03\/06\/2026/);
   assert.match(message, /15:30/);
+});
+
+test('normalizeWhatsAppDigits prefixes Brazilian local numbers with country code', () => {
+  assert.equal(normalizeWhatsAppDigits('41 99566-2156'), '5541995662156');
+  assert.equal(normalizeWhatsAppDigits('5541995662156'), '5541995662156');
+  assert.equal(isValidWhatsAppDigits('41 99566-2156'), true);
+  assert.equal(isValidWhatsAppDigits('12345'), false);
+});
+
+test('config helpers support legacy and new environment variable names', () => {
+  assert.equal(resolveNotificationProvider({ PROFESSIONAL_NOTIFICATION_PROVIDER: 'whatsapp' }), 'whatsapp');
+  assert.equal(resolveNotificationProvider({ NOTIFICATION_PROVIDER: 'mock' }), 'mock');
+  assert.equal(parseBooleanEnv('true', false), true);
+  assert.equal(parseBooleanEnv('false', true), false);
+  assert.deepEqual(
+    resolveAllowlist({ WHATSAPP_NOTIFICATION_ALLOWLIST: '5541999999999, (41) 98888-7777' }),
+    ['5541999999999', '5541988887777']
+  );
+  assert.equal(isRecipientAllowed('5541999999999', { WHATSAPP_NOTIFICATION_ALLOWLIST: '5541999999999' }), true);
+  assert.equal(isRecipientAllowed('5541888888888', { WHATSAPP_NOTIFICATION_ALLOWLIST: '5541999999999' }), false);
 });
 
 test('sends a mock notification for explicit professional bookings', async () => {
@@ -279,6 +307,36 @@ test('skips real send when provider is disabled', async () => {
   assert.equal(pool.notificationLogs[0].status, 'skipped');
 });
 
+test('skips send when PROFESSIONAL_NOTIFICATIONS_ENABLED disables the flow', async () => {
+  const appointment = { id: 'appt-disabled', professional_id: 'prof-disabled', status: 'scheduled' };
+  const professional = {
+    id: 'prof-disabled',
+    name: 'Disabled',
+    phone: '5541666666666',
+    whatsapp_number: null,
+    notify_new_appointments: true,
+  };
+
+  const { pool, service } = createService({
+    appointments: [appointment],
+    professionals: [professional],
+    env: {
+      PROFESSIONAL_NOTIFICATIONS_ENABLED: 'false',
+      PROFESSIONAL_NOTIFICATION_PROVIDER: 'whatsapp',
+    },
+    fetchImpl: async () => {
+      throw new Error('should_not_send');
+    },
+  });
+
+  const result = await service.notifyNewAppointment(appointment);
+
+  assert.equal(result.status, 'skipped');
+  assert.equal(result.reason, 'professional_notifications_disabled');
+  assert.equal(pool.notificationLogs[0].status, 'skipped');
+  assert.equal(pool.notificationLogs[0].error_message, 'professional_notifications_disabled');
+});
+
 test('does not send duplicate notifications for the same appointment and professional', async () => {
   const appointment = { id: 'appt-6', professional_id: 'prof-6', status: 'scheduled' };
   const professional = {
@@ -298,6 +356,108 @@ test('does not send duplicate notifications for the same appointment and profess
   assert.equal(second.status, 'skipped');
   assert.equal(second.reason, 'duplicate_notification');
   assert.equal(pool.notificationLogs.length, 1);
+});
+
+test('fails gracefully when bot rejects the professional number as invalid', async () => {
+  const appointment = {
+    id: 'appt-invalid-number',
+    professional_id: 'prof-invalid-number',
+    status: 'scheduled',
+    customer_name: 'Cliente',
+    service_name: 'Corte',
+  };
+  const professional = {
+    id: 'prof-invalid-number',
+    name: 'Numero Invalido',
+    phone: '5541222333444',
+    whatsapp_number: null,
+    notify_new_appointments: true,
+  };
+
+  const { pool, service } = createService({
+    appointments: [appointment],
+    professionals: [professional],
+    env: {
+      PROFESSIONAL_NOTIFICATION_PROVIDER: 'whatsapp',
+      PROFESSIONAL_NOTIFICATIONS_ENABLED: 'true',
+      NODE_ENV: 'production',
+    },
+    fetchImpl: async () => ({
+      ok: false,
+      status: 400,
+      text: async () => JSON.stringify({ error: 'whatsapp_number_not_found' }),
+    }),
+  });
+
+  const result = await service.notifyNewAppointment(appointment);
+
+  assert.equal(result.status, 'failed');
+  assert.match(result.reason, /bot_notification_failed:400/);
+  assert.equal(pool.notificationLogs[0].status, 'failed');
+  assert.match(pool.notificationLogs[0].error_message, /bot_notification_failed:400/);
+});
+
+test('skips malformed professional whatsapp numbers before calling the bot', async () => {
+  const appointment = { id: 'appt-invalid-phone', professional_id: 'prof-invalid-phone', status: 'scheduled' };
+  const professional = {
+    id: 'prof-invalid-phone',
+    name: 'Numero Curto',
+    phone: '12345',
+    whatsapp_number: null,
+    notify_new_appointments: true,
+  };
+
+  const { pool, service } = createService({
+    appointments: [appointment],
+    professionals: [professional],
+    env: {
+      PROFESSIONAL_NOTIFICATION_PROVIDER: 'whatsapp',
+      PROFESSIONAL_NOTIFICATIONS_ENABLED: 'true',
+      NODE_ENV: 'production',
+    },
+    fetchImpl: async () => {
+      throw new Error('should_not_send');
+    },
+  });
+
+  const result = await service.notifyNewAppointment(appointment);
+
+  assert.equal(result.status, 'skipped');
+  assert.equal(result.reason, 'invalid_professional_phone');
+  assert.equal(pool.notificationLogs[0].status, 'skipped');
+  assert.equal(pool.notificationLogs[0].error_message, 'invalid_professional_phone');
+});
+
+test('enforces whatsapp allowlist whenever it is configured', async () => {
+  const appointment = { id: 'appt-allowlist', professional_id: 'prof-allowlist', status: 'scheduled' };
+  const professional = {
+    id: 'prof-allowlist',
+    name: 'Fora Lista',
+    phone: '5541777777777',
+    whatsapp_number: null,
+    notify_new_appointments: true,
+  };
+
+  const { pool, service } = createService({
+    appointments: [appointment],
+    professionals: [professional],
+    env: {
+      PROFESSIONAL_NOTIFICATION_PROVIDER: 'whatsapp',
+      PROFESSIONAL_NOTIFICATIONS_ENABLED: 'true',
+      NODE_ENV: 'production',
+      WHATSAPP_NOTIFICATION_ALLOWLIST: '5541999999999',
+    },
+    fetchImpl: async () => {
+      throw new Error('should_not_send');
+    },
+  });
+
+  const result = await service.notifyNewAppointment(appointment);
+
+  assert.equal(result.status, 'skipped');
+  assert.equal(result.reason, 'number_not_allowlisted');
+  assert.equal(pool.notificationLogs[0].status, 'skipped');
+  assert.equal(pool.notificationLogs[0].error_message, 'number_not_allowlisted');
 });
 
 test('does not notify cancelled appointments', async () => {
