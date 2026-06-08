@@ -125,3 +125,42 @@ test('professional menu option 5 shows ranked weekly services and period', async
     db.getProfessionalFinanceSummary = originalGetFinance;
   }
 });
+
+test('professional auth takes priority over stale booking flow and opens menu after valid password', async () => {
+  const handler = buildHandler();
+  const originalAuth = db.authenticateProfessionalSession;
+  const estado = {
+    nome: 'Luciano',
+    etapa: 'autenticacao_area_profissional',
+    fluxo_atual: 'agendamento',
+    contexto: {
+      professional_candidate: {
+        professional_id: 'prof-001',
+        professional_name: 'Luciano',
+        user_id: 'user-001',
+        user_name: 'Luciano',
+        lookup_phone: '5541995662156',
+      },
+    },
+  };
+  const sent = [];
+  handler.carregarEstado = async () => estado;
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+  db.authenticateProfessionalSession = async () => ({
+    professional_id: 'prof-001',
+    professional_name: 'Luciano',
+    user_id: 'user-001',
+    user_name: 'Luciano',
+  });
+
+  try {
+    await handler._processInternal({ from: 'pro-1', body: 'Luciano@2026!' }, {});
+    assert.equal(estado.etapa, 'aguardando_area_profissional_submenu');
+    assert.equal(estado.fluxo_atual, null);
+    assert.match(sent[0], /Menu do Profissional/);
+    assert.match(sent[0], /Agenda de hoje/);
+    assert.match(sent[0], /Faturamento da semana/);
+  } finally {
+    db.authenticateProfessionalSession = originalAuth;
+  }
+});

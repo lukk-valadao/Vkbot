@@ -269,7 +269,7 @@ class MessageHandler {
     }
   }
 
-  _normalizar(txt) { return txt.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w\s]/g, ' ').trim(); }
+  _normalizar(txt) { return String(txt || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w\s]/g, ' ').trim(); }
   _extrairNumero(txt) { return txt.replace(/\D/g, ''); }
   _formatarTelefone(tel) {
     const limpo = tel.replace(/\D/g, '');
@@ -658,6 +658,9 @@ class MessageHandler {
       user_name: professional.user_name,
       lookup_phone: identity.normalizedPhone || identity.rawPhone || null,
     };
+    // O /pro precisa assumir prioridade sobre qualquer fluxo anterior do cliente.
+    estado.fluxo_atual = null;
+    estado.aguardando_validacao = null;
     estado.etapa = 'autenticacao_area_profissional';
     return this._send(client, msg.from, `🔐 *Acesso do Profissional*\n\nOlá, *${professional.name}*.\nDigite sua senha profissional para abrir sua agenda.\n\n0️⃣ Voltar ao menu`);
   }
@@ -2204,7 +2207,12 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
 
     // 5. FLUXO ATIVO (Prioridade Total)
     // CRÍTICO: Se estiver em um fluxo ativo, retorna direto após processar para evitar duplicidade com intenções.
-    if (estado.fluxo_atual) {
+    const professionalAreaStages = new Set([
+      'autenticacao_area_profissional',
+      'aguardando_area_profissional_submenu',
+      'aguardando_area_profissional_retorno',
+    ]);
+    if (estado.fluxo_atual && !professionalAreaStages.has(estado.etapa)) {
       const isGlobalSair = ['cancelar', 'sair', 'parar', 'encerrar', 'fim', 'finalizar', 'menu', 'voltar'].includes(textoLower);
       if (!isGlobalSair) {
         if (estado.fluxo_atual === 'agendamento') {
@@ -2375,7 +2383,21 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
 
       try {
         const lookupPhone = estado.contexto?.professional_candidate?.lookup_phone || msg.from;
+        console.log('[PRO_AUTH_ATTEMPT]', {
+          from: msg.from,
+          etapa: estado.etapa,
+          hasCandidate: Boolean(estado.contexto?.professional_candidate?.professional_id),
+          lookupPhone,
+        });
         const authResult = await db.authenticateProfessionalSession(lookupPhone, texto.trim());
+        console.log('[PRO_AUTH_RESULT]', {
+          from: msg.from,
+          etapa: estado.etapa,
+          authenticated: Boolean(authResult?.professional_id),
+          professionalId: authResult?.professional_id || null,
+          professionalName: authResult?.professional_name || null,
+          userId: authResult?.user_id || null,
+        });
         if (!authResult?.professional_id) {
           return this._send(client, msg.from, '❌ Senha profissional incorreta. Tente novamente ou digite 0 para voltar.');
         }
@@ -2388,8 +2410,15 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
           authenticated_at: new Date().toISOString(),
         };
         delete estado.contexto.professional_candidate;
+        estado.fluxo_atual = null;
+        estado.aguardando_validacao = null;
         return this._handleProfessionalArea(client, msg.from, estado);
       } catch (error) {
+        console.error('[PRO_AUTH_ERROR]', {
+          from: msg.from,
+          etapa: estado.etapa,
+          error: error.message,
+        });
         return this._send(client, msg.from, '⚠️ Não consegui validar seu acesso profissional agora. Tente novamente em instantes.');
       }
     }
