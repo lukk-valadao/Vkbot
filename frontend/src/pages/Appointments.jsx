@@ -1,5 +1,5 @@
 import { useEffect, useState, Fragment } from 'react';
-import { Calendar, Clock, Play, User, Phone, CheckCircle2, XCircle, AlertCircle, RefreshCw, Search, Filter, MessageCircle, ExternalLink, ChevronDown, ChevronUp, MoreVertical, Plus, ShoppingBag, Trash2, Pencil } from 'lucide-react';
+import { Calendar, Clock, Play, User, Phone, CheckCircle2, XCircle, AlertCircle, RefreshCw, MessageCircle, Plus, ShoppingBag, Pencil, FileText } from 'lucide-react';
 import { API_URL, fetchWithAuth } from '../api';
 import { getProfessionalColor } from '../utils/colorHelper';
 
@@ -45,6 +45,10 @@ export default function Appointments() {
   const [isDiscountModalOpen, setIsDiscountModalOpen] = useState(false);
   const [discountForm, setDiscountForm] = useState({ description: '', value: '' });
   const [applyingDiscount, setApplyingDiscount] = useState(false);
+  const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
+  const [receiptPreview, setReceiptPreview] = useState(null);
+  const [receiptLoading, setReceiptLoading] = useState(false);
+  const [receiptError, setReceiptError] = useState('');
 
   const fetchAppointments = () => {
     setLoading(true);
@@ -291,6 +295,41 @@ export default function Appointments() {
       console.error(e);
     } finally {
       setApplyingDiscount(false);
+    }
+  };
+
+  const closeReceiptModal = () => {
+    setIsReceiptModalOpen(false);
+    setReceiptPreview(null);
+    setReceiptLoading(false);
+    setReceiptError('');
+  };
+
+  const openReceiptModal = async (appointmentId) => {
+    setIsReceiptModalOpen(true);
+    setReceiptPreview(null);
+    setReceiptError('');
+    setReceiptLoading(true);
+
+    try {
+      const response = await fetchWithAuth(`${API_URL}/api/appointments/${appointmentId}/receipt`);
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok || data?.success === false) {
+        const errorMap = {
+          appointment_not_found: 'Atendimento não encontrado.',
+          appointment_not_completed: 'O comprovante só está disponível para atendimentos concluídos.',
+        };
+        setReceiptError(errorMap[data?.error] || 'Não foi possível carregar o comprovante.');
+        return;
+      }
+
+      setReceiptPreview(data.receipt || null);
+    } catch (error) {
+      console.error(error);
+      setReceiptError('API indisponível no momento. Tente novamente.');
+    } finally {
+      setReceiptLoading(false);
     }
   };
 
@@ -697,6 +736,14 @@ export default function Appointments() {
                                          <CheckCircle2 className="w-5 h-5" /> Finalizar e Cobrar
                                        </button>
                                     )}
+                                    {app.status === 'completed' && (
+                                       <button
+                                         onClick={(e) => { e.stopPropagation(); openReceiptModal(app.id); }}
+                                         className="w-full flex items-center justify-center gap-3 px-6 py-3 bg-white/5 text-white rounded-xl font-bold hover:bg-white/10 border border-white/10 transition-all"
+                                       >
+                                         <FileText className="w-5 h-5" /> Comprovante
+                                       </button>
+                                    )}
                                     {['scheduled', 'confirmed', 'waiting', 'calling'].includes(app.status) && (
                                        <button
                                          onClick={(e) => { e.stopPropagation(); handleStatusUpdate(app.id, 'no_show'); }}
@@ -728,6 +775,127 @@ export default function Appointments() {
           </table>
         </div>
       </div>
+
+      {isReceiptModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-300">
+          <div className="bg-[#0A0A0A] w-full max-w-2xl rounded-3xl border border-[#262626] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="flex items-start justify-between gap-4 px-8 py-6 border-b border-white/10">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 bg-emerald-500/15 rounded-2xl flex items-center justify-center">
+                  <FileText className="w-6 h-6 text-emerald-400" />
+                </div>
+                <div>
+                  <h3 className="text-xl font-bold text-white">Preview do Comprovante</h3>
+                  <p className="text-xs text-neutral-400 uppercase tracking-widest font-bold">Somente leitura</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeReceiptModal}
+                className="w-10 h-10 rounded-2xl bg-white/5 border border-white/10 text-neutral-300 hover:bg-white/10 transition-all flex items-center justify-center"
+                aria-label="Fechar comprovante"
+              >
+                <XCircle className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="px-8 py-6 space-y-6">
+              {receiptLoading && (
+                <div className="flex items-center justify-center gap-3 rounded-2xl border border-emerald-500/20 bg-emerald-500/10 px-6 py-10 text-emerald-300">
+                  <RefreshCw className="w-5 h-5 animate-spin" />
+                  <span>Carregando comprovante...</span>
+                </div>
+              )}
+
+              {!receiptLoading && receiptError && (
+                <div className="rounded-2xl border border-red-500/20 bg-red-500/10 px-5 py-4 text-sm text-red-300">
+                  {receiptError}
+                </div>
+              )}
+
+              {!receiptLoading && !receiptError && receiptPreview && (
+                <div className="space-y-6">
+                  <div className="rounded-3xl border border-white/10 bg-white/5 p-6 space-y-5">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                      <div>
+                        <p className="text-[10px] text-emerald-400 uppercase tracking-[0.3em] font-bold">{receiptPreview.title}</p>
+                        <h4 className="text-2xl font-bold text-white mt-2">{receiptPreview.business_name}</h4>
+                      </div>
+                      <div className="bg-slate-950/40 border border-white/10 rounded-2xl px-4 py-3">
+                        <p className="text-[10px] text-neutral-400 uppercase tracking-widest font-bold">Número do comprovante</p>
+                        <p className="text-sm text-white font-mono mt-1">{receiptPreview.receipt_number}</p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="rounded-2xl bg-slate-950/40 border border-white/10 p-4 space-y-2">
+                        <p className="text-[10px] text-neutral-400 uppercase tracking-widest font-bold">Cliente</p>
+                        <p className="text-white font-semibold">{receiptPreview.customer?.name || 'Cliente'}</p>
+                        <p className="text-sm text-neutral-300">{receiptPreview.customer?.phone || 'Telefone não informado'}</p>
+                      </div>
+                      <div className="rounded-2xl bg-slate-950/40 border border-white/10 p-4 space-y-2">
+                        <p className="text-[10px] text-neutral-400 uppercase tracking-widest font-bold">Profissional</p>
+                        <p className="text-white font-semibold">{receiptPreview.professional?.name || 'Profissional'}</p>
+                        <div className="flex gap-6 text-sm text-neutral-300">
+                          <span>Data: {formatDate(receiptPreview.appointment?.date)}</span>
+                          <span>Hora: {receiptPreview.appointment?.time || '--:--'}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h5 className="text-xs font-bold text-emerald-400 uppercase tracking-widest">Itens do atendimento</h5>
+                        <span className="text-[10px] text-neutral-400 uppercase tracking-widest font-bold">
+                          {(receiptPreview.items || []).length} item(ns)
+                        </span>
+                      </div>
+                      <div className="space-y-2">
+                        {(receiptPreview.items || []).map((item, index) => (
+                          <div key={`${item.description}-${index}`} className="grid grid-cols-[1fr_auto] gap-4 rounded-2xl border border-white/10 bg-slate-950/30 px-4 py-3">
+                            <div>
+                              <p className="text-white font-medium">{item.description}</p>
+                              <p className="text-xs text-neutral-400">Quantidade: {item.quantity}</p>
+                            </div>
+                            <div className="text-right">
+                              <p className="text-xs text-neutral-400">Unitário</p>
+                              <p className="text-sm text-white font-mono">{formatCurrency(item.unit_price)}</p>
+                              <p className="text-[10px] text-emerald-400 font-mono mt-1">{formatCurrency(item.gross_amount)}</p>
+                            </div>
+                          </div>
+                        ))}
+                        {(receiptPreview.items || []).length === 0 && (
+                          <div className="rounded-2xl border border-white/10 bg-slate-950/30 px-4 py-6 text-center text-sm text-neutral-400">
+                            Nenhum item encontrado para este comprovante.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 px-5 py-4 flex items-center justify-between">
+                      <div>
+                        <p className="text-[10px] text-emerald-300 uppercase tracking-widest font-bold">Total do comprovante</p>
+                        <p className="text-xs text-emerald-200">Comprovante operacional, sem valor fiscal.</p>
+                      </div>
+                      <p className="text-2xl font-bold text-white font-mono">{formatCurrency(receiptPreview.totals?.net)}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={closeReceiptModal}
+                      className="px-6 py-3 rounded-2xl bg-white/5 text-white font-bold border border-white/10 hover:bg-white/10 transition-all"
+                    >
+                      Fechar
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL ADICIONAR PRODUTO */}
       {isProductModalOpen && (
