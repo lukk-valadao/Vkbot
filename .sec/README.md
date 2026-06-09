@@ -71,6 +71,7 @@ Neste projeto, **DevSecOps e pratica basica**. Nao tratamos seguranca como etapa
 - [Security Base Guide](guides/devsecops-security-base-guide.md)
 - [CI/CD Standard](guides/ci-cd-standard.md)
 - [Deploy Handover Checklist](guides/deploy-handover-checklist.md)
+- [Tanto Faz Queue Guide](guides/tanto-faz-queue-guide.md)
 
 ### Relatorios
 
@@ -80,6 +81,7 @@ Neste projeto, **DevSecOps e pratica basica**. Nao tratamos seguranca como etapa
 - [Oracle VPS Deploy Report](reports/oracle-vps-deploy-report.md)
 - [Security Audit Report](reports/security-audit-report.md)
 - [Antigravity Security Audit Report](reports/antigravity-security-audit-report.md)
+- [Tanto Faz Operational Validation Report](reports/tanto-faz-operational-validation-report.md)
 
 ### Arquitetura
 

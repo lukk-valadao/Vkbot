@@ -95,7 +95,30 @@ graph LR
 
 ---
 
-### 4. Dependency Tree (Fases)
+### 4. Notificações de Profissionais e Reagendamento
+
+O fluxo de notificação de profissionais foi documentado como um componente essencial da arquitetura operacional do bot.
+
+- A API cria logs de notificação em `appointment_notifications` com status `pending`, `sent` ou `failed`.
+- `ProfessionalAppointmentNotificationService` suporta eventos de `new_appointment` e `rescheduled_appointment`.
+- `new_appointment` utiliza um índice único parcial para evitar envios duplicados ao mesmo profissional para o mesmo agendamento.
+- `rescheduled_appointment` admite múltiplos registros de notificação para cada alteração válida de data, hora ou profissional.
+- A integração entre API e bot usa um endpoint interno seguro, `POST /internal/professional-notifications`, protegido por `x-api-key`.
+- O bot mantém uma flag de prontidão `botReady` para evitar `bot_not_ready` quando o estado real do WhatsApp não estiver sincronizado.
+- O QR Code é limpo automaticamente ao entrar em `online` ou `offline`, evitando status conflitantes.
+
+```mermaid
+flowchart LR
+    API["API /appointments"] -->|PATCH /api/appointments/:id| Backend["Backend de Agendamento"]
+    Backend -->|notifica mudança| NotificationService["ProfessionalAppointmentNotificationService"]
+    NotificationService -->|POST| Bot["Bot WhatsApp Interno"]
+    Bot -->|sendMessage| WhatsApp["WhatsApp Profissional"]
+    Backend -->|GET| Queue["/api/professionals/queue-status"]
+```
+
+---
+
+### 5. Dependency Tree (Fases)
 
 ```mermaid
 graph TD
