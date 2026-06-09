@@ -51,6 +51,7 @@ const {
   getProfessionalFinanceSnapshot,
 } = require('./services/appointmentFinanceApiService');
 const { ProfessionalAppointmentNotificationService } = require('./services/ProfessionalAppointmentNotificationService');
+const { createGetAppointmentReceiptHandler } = require('./controllers/appointmentReceiptController');
 
 const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? null : 'dev-only-change-me-jwt-secret-32-chars');
 if (!JWT_SECRET) {
@@ -134,6 +135,7 @@ const pool = new Pool({
     password: process.env.DB_PASSWORD || 'WBotz#Secure!2026',
     port: process.env.DB_PORT || 5432,
 });
+app.locals.pool = pool;
 const securityEventStore = observability.createPostgresEventStore(pool);
 const professionalAppointmentNotificationService = new ProfessionalAppointmentNotificationService({ pool });
 
@@ -1244,6 +1246,8 @@ app.get('/api/appointments/:id', async (req, res) => {
         return res.status(500).json({ error: 'Failed to fetch appointment' });
     }
 });
+
+app.get('/api/appointments/:id/receipt', createGetAppointmentReceiptHandler());
 
 app.patch('/api/appointments/:id/status', validateBody(appointmentStatusSchema), async (req, res) => {
     const { id } = req.params;
