@@ -67,3 +67,11 @@ Use este checklist para padronizar passagem de contexto entre pessoas antes do d
   - riscos residuais
   - plano de rollback
 
+## 7. Licoes Operacionais Recentes
+
+- [ ] Confirmar o usuario e o banco reais no `.env` antes de rodar `pg_dump`
+- [ ] Se a VPS tiver alteracoes locais, salvar diff em `deploy-backups/` antes de `stash` ou `pull`
+- [ ] Depois do build, validar startup real da API via `docker compose logs --tail=100 api`
+- [ ] Validar `curl http://127.0.0.1:8001/health` depois do deploy
+- [ ] Se a release tocar fluxo conversacional, testar tambem com sessao residual ou contexto antigo
+- [ ] Se a release tocar painel administrativo, reabrir o modal e confirmar persistencia real do dado salvo
