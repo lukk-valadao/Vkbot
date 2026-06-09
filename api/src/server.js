@@ -1703,17 +1703,39 @@ app.post('/api/attendance-queue/walk-in', async (req, res) => {
 app.put('/api/users/:id', validateBody(userUpdateSchema), async (req, res) => {
     const { name, email, role, active, professional_id, cargo } = req.body;
     try {
+        const existingResult = await pool.query(
+            'SELECT id, name, email, role, active, professional_id, cargo FROM users WHERE id = $1',
+            [req.params.id]
+        );
+        if (existingResult.rowCount === 0) return res.status(404).json({ error: 'User not found' });
+
+        const existingUser = existingResult.rows[0];
+        const nextActive = active === undefined ? existingUser.active : active;
+        const nextProfessionalId = professional_id === undefined ? existingUser.professional_id : (professional_id || null);
+
         const result = await pool.query(
             'UPDATE users SET name = $1, email = $2, role = $3, active = $4, professional_id = $5, cargo = $6, updated_at = CURRENT_TIMESTAMP WHERE id = $7 RETURNING id, name, email, role, active, cargo, professional_id',
-            [name, email || null, role, active, professional_id || null, cargo, req.params.id]
+            [
+                name ?? existingUser.name,
+                email === undefined ? existingUser.email : (email || null),
+                role ?? existingUser.role,
+                nextActive,
+                nextProfessionalId,
+                cargo ?? existingUser.cargo,
+                req.params.id
+            ]
         );
-        if (result.rowCount === 0) return res.status(404).json({ error: 'User not found' });
 
         // Sincroniza os dados principais com o profissional vinculado
-        if (professional_id) {
+        if (nextProfessionalId) {
             await pool.query(
                 'UPDATE professionals SET name = $1, role = $2, active = $3, updated_at = CURRENT_TIMESTAMP WHERE id = $4',
-                [name, cargo || 'barbeiro', active, professional_id]
+                [
+                    name ?? existingUser.name,
+                    cargo ?? existingUser.cargo || 'barbeiro',
+                    nextActive,
+                    nextProfessionalId
+                ]
             );
         }
 

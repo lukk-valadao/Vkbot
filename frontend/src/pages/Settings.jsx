@@ -1604,6 +1604,7 @@ export default function Settings() {
         name: userForm.name,
         role: userForm.role,
         cargo: userForm.cargo,
+        active: userForm.active !== false,
       };
 
       // optional fields
@@ -1621,9 +1622,8 @@ export default function Settings() {
       });
 
       if (res.ok) {
+        await Promise.all([fetchUsers(), fetchProfessionals()]);
         setShowUserModal(false);
-        fetchUsers();
-        fetchProfessionals(); // Sincroniza a vitrine de profissionais instantaneamente (pois o backend cria-os automaticamente)
         setSystemMessage({ type: 'success', text: isEdit ? 'Usuário atualizado!' : 'Usuário criado!' });
       } else {
         const err = await res.json();
