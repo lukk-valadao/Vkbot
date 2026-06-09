@@ -1732,7 +1732,7 @@ app.put('/api/users/:id', validateBody(userUpdateSchema), async (req, res) => {
                 'UPDATE professionals SET name = $1, role = $2, active = $3, updated_at = CURRENT_TIMESTAMP WHERE id = $4',
                 [
                     name ?? existingUser.name,
-                    cargo ?? existingUser.cargo || 'barbeiro',
+                    (cargo ?? existingUser.cargo) || 'barbeiro',
                     nextActive,
                     nextProfessionalId
                 ]
