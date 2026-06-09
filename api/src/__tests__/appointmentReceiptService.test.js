@@ -40,7 +40,15 @@ test('buildAppointmentReceipt uses appointment_financial_items when available', 
       if (text.includes('FROM settings')) {
         return {
           rowCount: 1,
-          rows: [{ key: 'empresa', value: { nome: 'Barbearia Estilo & Navalha' } }],
+          rows: [{
+            key: 'empresa',
+            value: {
+              nome: 'Barbearia Estilo & Navalha',
+              telefone_atendimento: '5511999998888',
+              endereco_completo: 'Av. Principal, 450 - Centro',
+              instagram: '@estiloenavalha',
+            },
+          }],
         };
       }
 
@@ -52,6 +60,12 @@ test('buildAppointmentReceipt uses appointment_financial_items when available', 
 
   assert.equal(result.appointment_id, 'appt-100');
   assert.equal(result.business_name, 'Barbearia Estilo & Navalha');
+  assert.deepEqual(result.business, {
+    name: 'Barbearia Estilo & Navalha',
+    phone: '5511999998888',
+    address: 'Av. Principal, 450 - Centro',
+    instagram: '@estiloenavalha',
+  });
   assert.equal(result.professional.name, 'Luciano');
   assert.equal(result.items.length, 2);
   assert.equal(result.items[0].description, 'Corte');
@@ -106,6 +120,12 @@ test('buildAppointmentReceipt falls back to appointment data when there are no f
   const result = await buildAppointmentReceipt(db, 'appt-200');
 
   assert.equal(result.business_name, 'Barbearia');
+  assert.deepEqual(result.business, {
+    name: 'Barbearia',
+    phone: '',
+    address: '',
+    instagram: '',
+  });
   assert.equal(result.professional.name, 'Davi');
   assert.equal(result.items.length, 2);
   assert.equal(result.items[0].description, 'Barba');

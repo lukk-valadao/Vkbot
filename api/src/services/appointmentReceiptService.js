@@ -55,6 +55,8 @@ const toNumber = (value) => {
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
+const cleanText = (value) => String(value || '').trim();
+
 const formatDate = (value) => {
   if (!value) return '';
   if (value instanceof Date) return value.toISOString().slice(0, 10);
@@ -134,7 +136,15 @@ const normalizeAppointmentFallbackItems = (appointment) => {
 
 const sumGross = (items) => items.reduce((acc, item) => acc + toNumber(item.gross_amount), 0);
 
-const resolveBusinessName = async (db) => {
+const pickFirstValue = (...values) => {
+  for (const value of values) {
+    const normalized = cleanText(value);
+    if (normalized) return normalized;
+  }
+  return '';
+};
+
+const resolveBusinessInfo = async (db) => {
   const result = await db.query(
     `SELECT key, value
        FROM settings
@@ -145,12 +155,32 @@ const resolveBusinessName = async (db) => {
 
   for (const row of result.rows || []) {
     const value = row.value || {};
-    if (value?.nome) return String(value.nome).trim();
-    if (value?.name) return String(value.name).trim();
-    if (value?.razao_social) return String(value.razao_social).trim();
+    const name = pickFirstValue(value?.nome, value?.name, value?.razao_social);
+    const phone = pickFirstValue(value?.telefone_atendimento, value?.phone, value?.telefone);
+    const address = pickFirstValue(value?.endereco_completo, value?.address, value?.endereco);
+    const instagram = pickFirstValue(value?.instagram);
+
+    if (name || phone || address || instagram) {
+      return {
+        name: name || 'Barbearia',
+        phone,
+        address,
+        instagram,
+      };
+    }
   }
 
-  return 'Barbearia';
+  return {
+    name: 'Barbearia',
+    phone: '',
+    address: '',
+    instagram: '',
+  };
+};
+
+const resolveBusinessName = async (db) => {
+  const business = await resolveBusinessInfo(db);
+  return business.name;
 };
 
 const buildAppointmentReceipt = async (db, appointmentId) => {
@@ -168,7 +198,7 @@ const buildAppointmentReceipt = async (db, appointmentId) => {
     throw error;
   }
 
-  const businessName = await resolveBusinessName(db);
+  const business = await resolveBusinessInfo(db);
   const financialItems = normalizeFinancialItems(appointment.appointment_financial_items);
   const fallbackItems = normalizeAppointmentFallbackItems(appointment);
   const items = financialItems.length > 0 ? financialItems : fallbackItems;
@@ -185,14 +215,15 @@ const buildAppointmentReceipt = async (db, appointmentId) => {
     appointment_id: appointment.id,
     receipt_number: generateReceiptNumber(appointment.id, appointment.finished_at, appointment.appointment_date),
     receipt_type: 'operational_service_receipt',
-    business_name: businessName,
+    business_name: business.name,
+    business,
     title: 'COMPROVANTE DE ATENDIMENTO',
     customer: {
-      name: String(appointment.customer_name || 'Cliente').trim(),
-      phone: String(appointment.customer_phone || '').trim(),
+      name: cleanText(appointment.customer_name || 'Cliente'),
+      phone: cleanText(appointment.customer_phone),
     },
     professional: {
-      name: String(appointment.professional_join_name || appointment.appointment_professional_name || 'Profissional').trim(),
+      name: cleanText(appointment.professional_join_name || appointment.appointment_professional_name || 'Profissional'),
     },
     appointment: {
       date: formatDate(appointment.appointment_date),
@@ -218,5 +249,6 @@ module.exports = {
   generateReceiptNumber,
   normalizeFinancialItems,
   normalizeAppointmentFallbackItems,
+  resolveBusinessInfo,
   resolveBusinessName,
 };

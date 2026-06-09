@@ -370,6 +370,19 @@ export default function Appointments() {
     return `${day}/${month}/${year}`;
   };
 
+  const formatDateTime = (dateTimeStr) => {
+    if (!dateTimeStr) return '';
+    const parsed = new Date(dateTimeStr);
+    if (Number.isNaN(parsed.getTime())) return String(dateTimeStr);
+    return parsed.toLocaleString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
+
   const currencyFormatter = new Intl.NumberFormat('pt-BR', {
     style: 'currency',
     currency: 'BRL',
@@ -820,6 +833,17 @@ export default function Appointments() {
                       <div>
                         <p className="text-[10px] text-emerald-400 uppercase tracking-[0.3em] font-bold">{receiptPreview.title}</p>
                         <h4 className="text-2xl font-bold text-white mt-2">{receiptPreview.business_name}</h4>
+                        <div className="mt-3 space-y-1 text-sm text-neutral-300">
+                          {receiptPreview.business?.phone && (
+                            <p>Telefone: {receiptPreview.business.phone}</p>
+                          )}
+                          {receiptPreview.business?.address && (
+                            <p>Endereço: {receiptPreview.business.address}</p>
+                          )}
+                          {receiptPreview.business?.instagram && (
+                            <p>Instagram: {receiptPreview.business.instagram}</p>
+                          )}
+                        </div>
                       </div>
                       <div className="bg-slate-950/40 border border-white/10 rounded-2xl px-4 py-3">
                         <p className="text-[10px] text-neutral-400 uppercase tracking-widest font-bold">Número do comprovante</p>
@@ -836,9 +860,12 @@ export default function Appointments() {
                       <div className="rounded-2xl bg-slate-950/40 border border-white/10 p-4 space-y-2">
                         <p className="text-[10px] text-neutral-400 uppercase tracking-widest font-bold">Profissional</p>
                         <p className="text-white font-semibold">{receiptPreview.professional?.name || 'Profissional'}</p>
-                        <div className="flex gap-6 text-sm text-neutral-300">
+                        <div className="flex flex-wrap gap-4 text-sm text-neutral-300">
                           <span>Data: {formatDate(receiptPreview.appointment?.date)}</span>
                           <span>Hora: {receiptPreview.appointment?.time || '--:--'}</span>
+                          {receiptPreview.appointment?.finished_at && (
+                            <span>Concluído em: {formatDateTime(receiptPreview.appointment.finished_at)}</span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -872,12 +899,19 @@ export default function Appointments() {
                       </div>
                     </div>
 
-                    <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 px-5 py-4 flex items-center justify-between">
-                      <div>
+                    <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 px-5 py-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="space-y-1">
                         <p className="text-[10px] text-emerald-300 uppercase tracking-widest font-bold">Total do comprovante</p>
                         <p className="text-xs text-emerald-200">Comprovante operacional, sem valor fiscal.</p>
                       </div>
-                      <p className="text-2xl font-bold text-white font-mono">{formatCurrency(receiptPreview.totals?.net)}</p>
+                      <div className="space-y-1 text-right">
+                        <p className="text-xs text-emerald-200">Subtotal / bruto: <span className="font-mono text-white">{formatCurrency(receiptPreview.totals?.gross)}</span></p>
+                        {Number(receiptPreview.totals?.discount || 0) > 0 && (
+                          <p className="text-xs text-emerald-200">Desconto: <span className="font-mono text-white">{formatCurrency(receiptPreview.totals?.discount)}</span></p>
+                        )}
+                        <p className="text-2xl font-bold text-white font-mono">{formatCurrency(receiptPreview.totals?.net)}</p>
+                        <p className="text-[10px] text-emerald-200 uppercase tracking-widest font-bold">Total final</p>
+                      </div>
                     </div>
                   </div>
 
