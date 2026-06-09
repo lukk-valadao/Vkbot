@@ -388,6 +388,12 @@ export default function Appointments() {
     currency: 'BRL',
   });
   const formatCurrency = (value) => currencyFormatter.format(Number(value || 0));
+  const escapeHtml = (value) => String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
   const formatCommissionPercent = (value) => `${Number(value || 0).toFixed(2)}%`;
   const formatItemTypeLabel = (type) => type === 'service' ? 'Serviço' : 'Produto';
   const getDetailedFinancialItems = (app) => {
@@ -401,6 +407,292 @@ export default function Appointments() {
       return financialSummary.total_gross_amount ?? financialSummary.total_price ?? app.total_price ?? app.price ?? 0;
     }
     return app.total_price ?? app.price ?? 0;
+  };
+  const hasReceiptReady = !receiptLoading && !receiptError && !!receiptPreview;
+
+  const buildReceiptPrintDocument = (receipt) => {
+    const businessDetails = [
+      receipt?.business?.phone ? `Telefone: ${receipt.business.phone}` : '',
+      receipt?.business?.address ? `Endereço: ${receipt.business.address}` : '',
+      receipt?.business?.instagram ? `Instagram: ${receipt.business.instagram}` : '',
+    ].filter(Boolean);
+
+    const appointmentDetails = [
+      `Data: ${formatDate(receipt?.appointment?.date) || '--/--/----'}`,
+      `Hora: ${receipt?.appointment?.time || '--:--'}`,
+      receipt?.appointment?.finished_at ? `Finalização: ${formatDateTime(receipt.appointment.finished_at)}` : '',
+    ].filter(Boolean);
+
+    const itemsMarkup = (receipt?.items || []).length > 0
+      ? (receipt.items || []).map((item, index) => `
+          <div class="receipt-item">
+            <div class="receipt-item-main">
+              <p class="receipt-item-title">${escapeHtml(item.description || 'Item')}</p>
+              <p class="receipt-item-meta">Qtd: ${escapeHtml(item.quantity || 1)}</p>
+            </div>
+            <div class="receipt-item-values">
+              <p>${escapeHtml(formatCurrency(item.unit_price))}</p>
+              <strong>${escapeHtml(formatCurrency(item.gross_amount))}</strong>
+            </div>
+          </div>
+        `).join('')
+      : '<p class="receipt-empty">Nenhum item encontrado para este comprovante.</p>';
+
+    return `<!DOCTYPE html>
+      <html lang="pt-BR">
+        <head>
+          <meta charset="UTF-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+          <title>${escapeHtml(receipt?.receipt_number || 'Comprovante')}</title>
+          <style>
+            @page {
+              size: auto;
+              margin: 8mm;
+            }
+
+            * {
+              box-sizing: border-box;
+            }
+
+            html, body {
+              margin: 0;
+              padding: 0;
+              background: #ffffff;
+              color: #111111;
+              font-family: Arial, sans-serif;
+            }
+
+            body {
+              display: flex;
+              justify-content: center;
+              padding: 8mm 0;
+            }
+
+            .receipt-sheet {
+              width: 80mm;
+              max-width: 100%;
+            }
+
+            .receipt-card {
+              border: 1px solid #d4d4d4;
+              border-radius: 8px;
+              padding: 12px;
+            }
+
+            .receipt-title,
+            .receipt-section-label,
+            .receipt-footer-label {
+              text-transform: uppercase;
+              letter-spacing: 0.12em;
+              font-size: 10px;
+              font-weight: 700;
+              margin: 0;
+            }
+
+            .receipt-title {
+              text-align: center;
+            }
+
+            .receipt-business {
+              text-align: center;
+              margin: 8px 0 14px;
+            }
+
+            .receipt-business h1 {
+              margin: 6px 0 8px;
+              font-size: 20px;
+              line-height: 1.15;
+            }
+
+            .receipt-business p,
+            .receipt-block p,
+            .receipt-item p,
+            .receipt-totals p {
+              margin: 0;
+              font-size: 12px;
+              line-height: 1.45;
+            }
+
+            .receipt-divider {
+              border: 0;
+              border-top: 1px dashed #a3a3a3;
+              margin: 12px 0;
+            }
+
+            .receipt-block {
+              margin-bottom: 12px;
+            }
+
+            .receipt-block strong,
+            .receipt-item-title,
+            .receipt-total-amount {
+              font-weight: 700;
+            }
+
+            .receipt-item {
+              display: grid;
+              grid-template-columns: minmax(0, 1fr) auto;
+              gap: 12px;
+              padding: 8px 0;
+              border-bottom: 1px dashed #d4d4d4;
+            }
+
+            .receipt-item:last-of-type {
+              border-bottom: 0;
+            }
+
+            .receipt-item-meta {
+              color: #525252;
+              font-size: 11px;
+            }
+
+            .receipt-item-values {
+              text-align: right;
+              white-space: nowrap;
+            }
+
+            .receipt-empty {
+              text-align: center;
+              color: #525252;
+              padding: 8px 0;
+            }
+
+            .receipt-totals {
+              margin-top: 12px;
+            }
+
+            .receipt-totals-row {
+              display: flex;
+              justify-content: space-between;
+              gap: 12px;
+              margin-bottom: 4px;
+            }
+
+            .receipt-total-final {
+              margin-top: 8px;
+              padding-top: 8px;
+              border-top: 1px solid #111111;
+            }
+
+            .receipt-total-amount {
+              font-size: 22px;
+            }
+
+            .receipt-footer {
+              margin-top: 12px;
+              text-align: center;
+            }
+
+            .receipt-footer p {
+              margin: 6px 0 0;
+              font-size: 11px;
+            }
+
+            @media print {
+              body {
+                padding: 0;
+              }
+
+              .receipt-sheet {
+                width: 72mm;
+              }
+
+              .receipt-card {
+                border: 0;
+                border-radius: 0;
+                padding: 0;
+              }
+            }
+          </style>
+        </head>
+        <body>
+          <main class="receipt-sheet">
+            <section class="receipt-card">
+              <p class="receipt-title">${escapeHtml(receipt?.title || 'Comprovante')}</p>
+              <div class="receipt-business">
+                <h1>${escapeHtml(receipt?.business_name || 'Barbearia')}</h1>
+                ${businessDetails.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}
+              </div>
+
+              <hr class="receipt-divider" />
+
+              <div class="receipt-block">
+                <p class="receipt-section-label">Numero do comprovante</p>
+                <p><strong>${escapeHtml(receipt?.receipt_number || '--')}</strong></p>
+              </div>
+
+              <div class="receipt-block">
+                <p class="receipt-section-label">Cliente</p>
+                <p><strong>${escapeHtml(receipt?.customer?.name || 'Cliente')}</strong></p>
+                <p>${escapeHtml(receipt?.customer?.phone || 'Telefone não informado')}</p>
+              </div>
+
+              <div class="receipt-block">
+                <p class="receipt-section-label">Profissional</p>
+                <p><strong>${escapeHtml(receipt?.professional?.name || 'Profissional')}</strong></p>
+                ${appointmentDetails.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}
+              </div>
+
+              <hr class="receipt-divider" />
+
+              <div class="receipt-block">
+                <p class="receipt-section-label">Itens</p>
+                ${itemsMarkup}
+              </div>
+
+              <hr class="receipt-divider" />
+
+              <div class="receipt-totals">
+                <div class="receipt-totals-row">
+                  <p>Subtotal</p>
+                  <p><strong>${escapeHtml(formatCurrency(receipt?.totals?.gross))}</strong></p>
+                </div>
+                ${Number(receipt?.totals?.discount || 0) > 0 ? `
+                  <div class="receipt-totals-row">
+                    <p>Desconto</p>
+                    <p><strong>${escapeHtml(formatCurrency(receipt.totals.discount))}</strong></p>
+                  </div>
+                ` : ''}
+                <div class="receipt-totals-row receipt-total-final">
+                  <p class="receipt-footer-label">Total final</p>
+                  <p class="receipt-total-amount">${escapeHtml(formatCurrency(receipt?.totals?.net))}</p>
+                </div>
+              </div>
+
+              <div class="receipt-footer">
+                <p>Comprovante operacional, sem valor fiscal.</p>
+              </div>
+            </section>
+          </main>
+        </body>
+      </html>`;
+  };
+
+  const handlePrintReceipt = () => {
+    if (!receiptPreview) return;
+
+    const printWindow = window.open('', '_blank', 'noopener,noreferrer,width=480,height=720');
+    if (!printWindow) {
+      window.alert('Não foi possível abrir a janela de impressão. Verifique o bloqueador de pop-up.');
+      return;
+    }
+
+    printWindow.document.open();
+    printWindow.document.write(buildReceiptPrintDocument(receiptPreview));
+    printWindow.document.close();
+    printWindow.focus();
+
+    const triggerPrint = () => {
+      printWindow.print();
+      printWindow.close();
+    };
+
+    if (printWindow.document.readyState === 'complete') {
+      window.setTimeout(triggerPrint, 150);
+      return;
+    }
+
+    printWindow.onload = () => window.setTimeout(triggerPrint, 150);
   };
 
   return (
@@ -915,7 +1207,16 @@ export default function Appointments() {
                     </div>
                   </div>
 
-                  <div className="flex justify-end">
+                  <div className="flex justify-end gap-3">
+                    {hasReceiptReady && (
+                      <button
+                        type="button"
+                        onClick={handlePrintReceipt}
+                        className="px-6 py-3 rounded-2xl bg-emerald-500 text-white font-bold hover:bg-emerald-600 transition-all shadow-lg shadow-emerald-500/20"
+                      >
+                        Imprimir
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={closeReceiptModal}
