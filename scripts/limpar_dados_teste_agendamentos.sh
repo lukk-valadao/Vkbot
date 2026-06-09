@@ -12,9 +12,14 @@ fi
 mkdir -p backups
 BACKUP_PATH="backups/backup-before-clean-appointments-$(date +%Y%m%d-%H%M%S).sql"
 
-set -a
-. ./.env
-set +a
+read_env_value() {
+  local key="$1"
+  grep -E "^${key}=" .env | head -n 1 | cut -d= -f2-
+}
+
+DB_USER="${DB_USER:-$(read_env_value DB_USER)}"
+DB_NAME="${DB_NAME:-$(read_env_value DB_NAME)}"
+DB_PASSWORD="${DB_PASSWORD:-$(read_env_value DB_PASSWORD)}"
 
 DB_CONTAINER="${DB_CONTAINER_NAME:-$(docker compose ps -q db | xargs docker inspect --format '{{.Name}}' 2>/dev/null | sed 's#^/##' || true)}"
 if [[ -z "${DB_CONTAINER:-}" ]]; then
