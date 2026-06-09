@@ -34,7 +34,7 @@ fi
 run_psql() {
   local sql="$1"
   docker exec -i -e PGPASSWORD="$DB_PASSWORD" "$DB_CONTAINER" \
-    psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" "$@" <<<"$sql"
+    psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" <<<"$sql"
 }
 
 table_exists() {
