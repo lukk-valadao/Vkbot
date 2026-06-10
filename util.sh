@@ -454,7 +454,7 @@ gerar_instalador() {
         -x ".super/checkpoints/*" \
         -x "bot/.wwebjs_auth/*" \
         -x ".env" \
-        -x ".agent/*"
+        -x ".sec/audit/scanner/*"
 
     echo -e "${GREEN}✅ Instalador limpo gerado em: $ZIP_FILE${RESET}"
     echo -e "${YELLOW}⚠️  Lembre-se de fornecer um arquivo .env.example para o cliente.${RESET}"
@@ -464,14 +464,14 @@ gerar_instalador() {
 # --- AGENTE E JS ---
 executar_agente() {
     echo -e "${YELLOW}🤖 Iniciando Agente de Auditoria...${RESET}"
-    cd "$BASE_DIR/.agent"
+    cd "$BASE_DIR/.sec/audit/scanner"
     if [ ! -d "node_modules" ]; then
         echo "📦 Instalando dependências do agente..."
         npm install --quiet
     fi
     echo "🔍 Rodando auditoria de segurança..."
     npm run security:audit:report
-    echo -e "${GREEN}✅ Relatório gerado em: .agent/SECURITY_AUDIT_REPORT.md${RESET}"
+    echo -e "${GREEN}✅ Relatório gerado em: .sec/reports/security-audit-report.md${RESET}"
     pause
 }
 
