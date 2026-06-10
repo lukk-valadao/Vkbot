@@ -668,31 +668,59 @@ export default function Appointments() {
       </html>`;
   };
 
+  const printReceiptWithIframe = (html) => {
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.setAttribute('aria-hidden', 'true');
+
+    document.body.appendChild(iframe);
+
+    const iframeWindow = iframe.contentWindow;
+    const iframeDocument = iframe.contentDocument || iframeWindow?.document;
+
+    if (!iframeWindow || !iframeDocument) {
+      if (iframe.parentNode) {
+        iframe.parentNode.removeChild(iframe);
+      }
+      window.alert('Não foi possível abrir a impressão do comprovante.');
+      return;
+    }
+
+    try {
+      iframeDocument.open();
+      iframeDocument.write(html);
+      iframeDocument.close();
+    } catch (error) {
+      console.error('Não foi possível preparar o iframe de impressão.', error);
+      if (iframe.parentNode) {
+        iframe.parentNode.removeChild(iframe);
+      }
+      window.alert('Não foi possível montar o comprovante para impressão.');
+      return;
+    }
+
+    window.setTimeout(() => {
+      iframeWindow.focus();
+      iframeWindow.print();
+
+      window.setTimeout(() => {
+        if (iframe.parentNode) {
+          iframe.parentNode.removeChild(iframe);
+        }
+      }, 1000);
+    }, 300);
+  };
+
   const handlePrintReceipt = () => {
     if (!receiptPreview) return;
 
-    const printWindow = window.open('', '_blank', 'noopener,noreferrer,width=480,height=720');
-    if (!printWindow) {
-      window.alert('Não foi possível abrir a janela de impressão. Verifique o bloqueador de pop-up.');
-      return;
-    }
-
-    printWindow.document.open();
-    printWindow.document.write(buildReceiptPrintDocument(receiptPreview));
-    printWindow.document.close();
-    printWindow.focus();
-
-    const triggerPrint = () => {
-      printWindow.print();
-      printWindow.close();
-    };
-
-    if (printWindow.document.readyState === 'complete') {
-      window.setTimeout(triggerPrint, 150);
-      return;
-    }
-
-    printWindow.onload = () => window.setTimeout(triggerPrint, 150);
+    const html = buildReceiptPrintDocument(receiptPreview);
+    printReceiptWithIframe(html);
   };
 
   return (
