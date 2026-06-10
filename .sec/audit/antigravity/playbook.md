@@ -31,7 +31,7 @@ Produce a markdown report with these sections:
    - **Voucher Integrity**: Randomness and exposure of `vouchers.json`.
 
 3. Run deterministic scan.
-   - Execute `npm run security:audit` inside `.agent/security-auditor-antigravity`.
+   - Execute `npm run security:audit` inside `.sec/audit/scanner`.
 
 4. Validate findings.
    - Check if Docker commands are properly sanitized/hardcoded.

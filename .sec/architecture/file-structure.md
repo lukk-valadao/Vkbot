@@ -15,11 +15,9 @@ barber-main/
 │   ├── tests/ (Checklists e validações)
 │   ├── architecture/ (Diagramas e estrutura)
 │   ├── audit/ (Playbooks e materiais do auditor)
+│   │   ├── antigravity/ (Playbooks e guias do agente)
+│   │   └── scanner/ ⭐ (Ferramentas e scripts do auditor)
 │   └── archive/ (Documentos legados preservados)
-│
-├── .agent/ (Security Auditor)
-│   └── security-auditor-antigravity/
-│       └── scripts e package do auditor
 │
 ├── api/
 │   ├── src/

@@ -48,8 +48,7 @@ O Barber Bot automatiza fluxos de atendimento, agendamento, galeria de cortes, n
 ├── frontend/            # Dashboard React/Vite
 ├── infra/               # SQL/init e suporte de infraestrutura
 ├── keygen/              # Materiais de licenciamento/chaves
-├── .sec/                # Documentacao DevSecOps e seguranca
-├── .agent/              # Ferramentas auxiliares de auditoria
+├── .sec/                # Documentacao DevSecOps, auditoria e seguranca
 ├── docker-compose.yml
 ├── util.sh
 └── README.md
