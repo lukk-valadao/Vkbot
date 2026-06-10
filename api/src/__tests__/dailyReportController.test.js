@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const {
   DEFAULT_TIMEZONE,
   createGetDailyReportHandler,
+  createGetDailyReportPdfHandler,
   isValidDateParam,
 } = require('../controllers/dailyReportController');
 
@@ -16,6 +17,15 @@ const createMockRes = () => {
       return this;
     },
     json(payload) {
+      this.body = payload;
+      return this;
+    },
+    headers: {},
+    setHeader(name, value) {
+      this.headers[name] = value;
+      return this;
+    },
+    send(payload) {
       this.body = payload;
       return this;
     },
@@ -125,6 +135,80 @@ test('daily report endpoint returns 500 when service fails', async () => {
   assert.equal(res.statusCode, 500);
   assert.deepEqual(res.body, {
     error: 'Failed to build daily report',
+  });
+});
+
+test('daily report pdf endpoint returns application/pdf buffer with attachment header', async () => {
+  const report = { date: '2026-06-09', timezone: DEFAULT_TIMEZONE };
+  const pdfBuffer = Buffer.from('%PDF-1.7 mocked content');
+  const handler = createGetDailyReportPdfHandler({
+    buildReport: async (_pool, options) => {
+      assert.deepEqual(options, {
+        date: '2026-06-09',
+        timezone: DEFAULT_TIMEZONE,
+      });
+      return report;
+    },
+    buildPdf: async (input) => {
+      assert.deepEqual(input, report);
+      return pdfBuffer;
+    },
+  });
+
+  const req = {
+    query: { date: '2026-06-09' },
+    app: { locals: { pool: {} } },
+  };
+  const res = createMockRes();
+
+  await handler(req, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.headers['Content-Type'], 'application/pdf');
+  assert.equal(res.headers['Content-Disposition'], 'attachment; filename="daily-report-2026-06-09.pdf"');
+  assert.equal(res.body, pdfBuffer);
+});
+
+test('daily report pdf endpoint rejects invalid date format', async () => {
+  const handler = createGetDailyReportPdfHandler({
+    buildReport: async () => {
+      throw new Error('should not be called');
+    },
+  });
+
+  const req = {
+    query: { date: '2026/06/09' },
+    app: { locals: { pool: {} } },
+  };
+  const res = createMockRes();
+
+  await handler(req, res);
+
+  assert.equal(res.statusCode, 400);
+  assert.deepEqual(res.body, {
+    error: 'Invalid date format. Use YYYY-MM-DD.',
+  });
+});
+
+test('daily report pdf endpoint returns 500 when pdf generation fails', async () => {
+  const handler = createGetDailyReportPdfHandler({
+    buildReport: async () => ({ date: '2026-06-09', timezone: DEFAULT_TIMEZONE }),
+    buildPdf: async () => {
+      throw new Error('pdf failed');
+    },
+  });
+
+  const req = {
+    query: { date: '2026-06-09' },
+    app: { locals: { pool: {} } },
+  };
+  const res = createMockRes();
+
+  await handler(req, res);
+
+  assert.equal(res.statusCode, 500);
+  assert.deepEqual(res.body, {
+    error: 'Failed to build daily report pdf',
   });
 });
 

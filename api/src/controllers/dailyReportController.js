@@ -1,4 +1,5 @@
 const { buildDailyReport } = require('../services/dailyReportService');
+const { buildDailyReportPdf } = require('../services/dailyReportPdfService');
 
 const DEFAULT_TIMEZONE = 'America/Sao_Paulo';
 
@@ -46,9 +47,44 @@ const createGetDailyReportHandler = ({
   };
 };
 
+const createGetDailyReportPdfHandler = ({
+  buildReport = buildDailyReport,
+  buildPdf = buildDailyReportPdf,
+  getCurrentDate = getSaoPauloCurrentDate,
+} = {}) => {
+  return async function getDailyReportPdfHandler(req, res) {
+    const rawDate = typeof req.query?.date === 'string' ? req.query.date.trim() : '';
+    const date = rawDate || getCurrentDate();
+
+    if (!isValidDateParam(date)) {
+      return res.status(400).json({
+        error: 'Invalid date format. Use YYYY-MM-DD.',
+      });
+    }
+
+    try {
+      const report = await buildReport(req.app.locals.pool, {
+        date,
+        timezone: DEFAULT_TIMEZONE,
+      });
+      const pdfBuffer = await buildPdf(report);
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="daily-report-${date}.pdf"`);
+      return res.send(pdfBuffer);
+    } catch (err) {
+      console.error('[DATABASE ERROR]', err.message);
+      return res.status(500).json({
+        error: 'Failed to build daily report pdf',
+      });
+    }
+  };
+};
+
 module.exports = {
   DEFAULT_TIMEZONE,
   createGetDailyReportHandler,
+  createGetDailyReportPdfHandler,
   getSaoPauloCurrentDate,
   isValidDateParam,
 };
