@@ -1,5 +1,6 @@
 const { buildDailyReport } = require('../services/dailyReportService');
 const { buildDailyReportPdf } = require('../services/dailyReportPdfService');
+const { sendDailyReportEmail } = require('../services/dailyReportEmailService');
 
 const DEFAULT_TIMEZONE = 'America/Sao_Paulo';
 
@@ -81,10 +82,69 @@ const createGetDailyReportPdfHandler = ({
   };
 };
 
+const createSendDailyReportHandler = ({
+  buildReport = buildDailyReport,
+  buildPdf = buildDailyReportPdf,
+  sendEmail = sendDailyReportEmail,
+  getCurrentDate = getSaoPauloCurrentDate,
+} = {}) => {
+  return async function sendDailyReportHandler(req, res) {
+    const rawDate = typeof req.body?.date === 'string' ? req.body.date.trim() : '';
+    const date = rawDate || getCurrentDate();
+    const to = Array.isArray(req.body?.to) ? req.body.to : req.body?.to;
+
+    if (!isValidDateParam(date)) {
+      return res.status(400).json({
+        error: 'Invalid date format. Use YYYY-MM-DD.',
+      });
+    }
+
+    try {
+      const report = await buildReport(req.app.locals.pool, {
+        date,
+        timezone: DEFAULT_TIMEZONE,
+      });
+      const pdfBuffer = await buildPdf(report);
+      const result = await sendEmail({
+        report,
+        date,
+        to,
+        pdfBuffer,
+      });
+
+      return res.json({
+        success: true,
+        message: 'Daily report sent successfully.',
+        date,
+        recipients: result.recipients,
+        attachment: result.attachment,
+      });
+    } catch (err) {
+      if (err.code === 'DAILY_REPORT_RECIPIENTS_REQUIRED') {
+        return res.status(400).json({
+          error: 'At least one daily report recipient is required.',
+        });
+      }
+
+      if (err.code === 'SMTP_NOT_CONFIGURED') {
+        return res.status(500).json({
+          error: 'SMTP is not configured for daily report delivery.',
+        });
+      }
+
+      console.error('[DATABASE ERROR]', err.message);
+      return res.status(500).json({
+        error: 'Failed to send daily report email',
+      });
+    }
+  };
+};
+
 module.exports = {
   DEFAULT_TIMEZONE,
   createGetDailyReportHandler,
   createGetDailyReportPdfHandler,
+  createSendDailyReportHandler,
   getSaoPauloCurrentDate,
   isValidDateParam,
 };

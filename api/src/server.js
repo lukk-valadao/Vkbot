@@ -52,7 +52,7 @@ const {
 } = require('./services/appointmentFinanceApiService');
 const { ProfessionalAppointmentNotificationService } = require('./services/ProfessionalAppointmentNotificationService');
 const { createGetAppointmentReceiptHandler } = require('./controllers/appointmentReceiptController');
-const { createGetDailyReportHandler, createGetDailyReportPdfHandler } = require('./controllers/dailyReportController');
+const { createGetDailyReportHandler, createGetDailyReportPdfHandler, createSendDailyReportHandler } = require('./controllers/dailyReportController');
 
 const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? null : 'dev-only-change-me-jwt-secret-32-chars');
 if (!JWT_SECRET) {
@@ -1251,6 +1251,7 @@ app.get('/api/appointments/:id', async (req, res) => {
 app.get('/api/appointments/:id/receipt', createGetAppointmentReceiptHandler());
 app.get('/api/reports/daily/pdf', createGetDailyReportPdfHandler());
 app.get('/api/reports/daily', createGetDailyReportHandler());
+app.post('/api/reports/daily/send', createSendDailyReportHandler());
 
 app.patch('/api/appointments/:id/status', validateBody(appointmentStatusSchema), async (req, res) => {
     const { id } = req.params;

@@ -5,6 +5,7 @@ const {
   DEFAULT_TIMEZONE,
   createGetDailyReportHandler,
   createGetDailyReportPdfHandler,
+  createSendDailyReportHandler,
   isValidDateParam,
 } = require('../controllers/dailyReportController');
 
@@ -209,6 +210,192 @@ test('daily report pdf endpoint returns 500 when pdf generation fails', async ()
   assert.equal(res.statusCode, 500);
   assert.deepEqual(res.body, {
     error: 'Failed to build daily report pdf',
+  });
+});
+
+test('daily report send endpoint sends email using report and generated pdf', async () => {
+  const report = {
+    date: '2026-06-09',
+    timezone: DEFAULT_TIMEZONE,
+    summary: { completed_count: 4, cancelled_count: 1, no_show_count: 0 },
+    finance: { gross: 320, commissions: 120, company_net: 200 },
+  };
+  const pdfBuffer = Buffer.from('%PDF-1.7 send content');
+  const handler = createSendDailyReportHandler({
+    buildReport: async (_pool, options) => {
+      assert.deepEqual(options, {
+        date: '2026-06-09',
+        timezone: DEFAULT_TIMEZONE,
+      });
+      return report;
+    },
+    buildPdf: async (input) => {
+      assert.deepEqual(input, report);
+      return pdfBuffer;
+    },
+    sendEmail: async ({ report: inputReport, date, to, pdfBuffer: inputPdf }) => {
+      assert.deepEqual(inputReport, report);
+      assert.equal(date, '2026-06-09');
+      assert.deepEqual(to, ['admin@exemplo.com']);
+      assert.equal(inputPdf.slice(0, 4).toString('utf8'), '%PDF');
+      return {
+        recipients: ['admin@exemplo.com'],
+        attachment: 'daily-report-2026-06-09.pdf',
+      };
+    },
+  });
+
+  const req = {
+    body: {
+      date: '2026-06-09',
+      to: ['admin@exemplo.com'],
+    },
+    app: { locals: { pool: {} } },
+  };
+  const res = createMockRes();
+
+  await handler(req, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body, {
+    success: true,
+    message: 'Daily report sent successfully.',
+    date: '2026-06-09',
+    recipients: ['admin@exemplo.com'],
+    attachment: 'daily-report-2026-06-09.pdf',
+  });
+});
+
+test('daily report send endpoint uses Sao Paulo current date when payload date is omitted', async () => {
+  const handler = createSendDailyReportHandler({
+    getCurrentDate: () => '2026-06-10',
+    buildReport: async (_pool, options) => {
+      assert.deepEqual(options, {
+        date: '2026-06-10',
+        timezone: DEFAULT_TIMEZONE,
+      });
+      return { date: options.date, timezone: options.timezone };
+    },
+    buildPdf: async () => Buffer.from('%PDF-1.7 send content'),
+    sendEmail: async ({ date, to }) => {
+      assert.equal(date, '2026-06-10');
+      assert.equal(to, undefined);
+      return {
+        recipients: ['owner@barbearia.com'],
+        attachment: 'daily-report-2026-06-10.pdf',
+      };
+    },
+  });
+
+  const req = {
+    body: {},
+    app: { locals: { pool: {} } },
+  };
+  const res = createMockRes();
+
+  await handler(req, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body, {
+    success: true,
+    message: 'Daily report sent successfully.',
+    date: '2026-06-10',
+    recipients: ['owner@barbearia.com'],
+    attachment: 'daily-report-2026-06-10.pdf',
+  });
+});
+
+test('daily report send endpoint returns 400 for invalid date', async () => {
+  const handler = createSendDailyReportHandler({
+    buildReport: async () => {
+      throw new Error('should not be called');
+    },
+  });
+
+  const req = {
+    body: { date: '09-06-2026', to: ['admin@exemplo.com'] },
+    app: { locals: { pool: {} } },
+  };
+  const res = createMockRes();
+
+  await handler(req, res);
+
+  assert.equal(res.statusCode, 400);
+  assert.deepEqual(res.body, {
+    error: 'Invalid date format. Use YYYY-MM-DD.',
+  });
+});
+
+test('daily report send endpoint returns 400 when no recipients are available', async () => {
+  const handler = createSendDailyReportHandler({
+    buildReport: async () => ({ date: '2026-06-09', timezone: DEFAULT_TIMEZONE }),
+    buildPdf: async () => Buffer.from('%PDF-1.7 send content'),
+    sendEmail: async () => {
+      const error = new Error('At least one daily report recipient is required');
+      error.code = 'DAILY_REPORT_RECIPIENTS_REQUIRED';
+      throw error;
+    },
+  });
+
+  const req = {
+    body: { date: '2026-06-09' },
+    app: { locals: { pool: {} } },
+  };
+  const res = createMockRes();
+
+  await handler(req, res);
+
+  assert.equal(res.statusCode, 400);
+  assert.deepEqual(res.body, {
+    error: 'At least one daily report recipient is required.',
+  });
+});
+
+test('daily report send endpoint returns 500 when send fails', async () => {
+  const handler = createSendDailyReportHandler({
+    buildReport: async () => ({ date: '2026-06-09', timezone: DEFAULT_TIMEZONE }),
+    buildPdf: async () => Buffer.from('%PDF-1.7 send content'),
+    sendEmail: async () => {
+      throw new Error('smtp timeout');
+    },
+  });
+
+  const req = {
+    body: { date: '2026-06-09', to: ['admin@exemplo.com'] },
+    app: { locals: { pool: {} } },
+  };
+  const res = createMockRes();
+
+  await handler(req, res);
+
+  assert.equal(res.statusCode, 500);
+  assert.deepEqual(res.body, {
+    error: 'Failed to send daily report email',
+  });
+});
+
+test('daily report send endpoint returns 500 when SMTP config is missing', async () => {
+  const handler = createSendDailyReportHandler({
+    buildReport: async () => ({ date: '2026-06-09', timezone: DEFAULT_TIMEZONE }),
+    buildPdf: async () => Buffer.from('%PDF-1.7 send content'),
+    sendEmail: async () => {
+      const error = new Error('SMTP configuration is incomplete');
+      error.code = 'SMTP_NOT_CONFIGURED';
+      throw error;
+    },
+  });
+
+  const req = {
+    body: { date: '2026-06-09', to: ['admin@exemplo.com'] },
+    app: { locals: { pool: {} } },
+  };
+  const res = createMockRes();
+
+  await handler(req, res);
+
+  assert.equal(res.statusCode, 500);
+  assert.deepEqual(res.body, {
+    error: 'SMTP is not configured for daily report delivery.',
   });
 });
 
