@@ -53,6 +53,7 @@ const {
 const { ProfessionalAppointmentNotificationService } = require('./services/ProfessionalAppointmentNotificationService');
 const { createGetAppointmentReceiptHandler } = require('./controllers/appointmentReceiptController');
 const { createGetDailyReportHandler, createGetDailyReportPdfHandler, createSendDailyReportHandler } = require('./controllers/dailyReportController');
+const { createDailyReportAutomationScheduler } = require('./services/dailyReportAutomationService');
 
 const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? null : 'dev-only-change-me-jwt-secret-32-chars');
 if (!JWT_SECRET) {
@@ -139,6 +140,7 @@ const pool = new Pool({
 app.locals.pool = pool;
 const securityEventStore = observability.createPostgresEventStore(pool);
 const professionalAppointmentNotificationService = new ProfessionalAppointmentNotificationService({ pool });
+const dailyReportAutomationScheduler = createDailyReportAutomationScheduler({ pool });
 
 function setNoStoreHeaders(res) {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -182,6 +184,25 @@ async function ensureLegacyTables() {
             email VARCHAR(100) NOT NULL UNIQUE,
             criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+    `);
+
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS daily_report_dispatches (
+            report_date DATE PRIMARY KEY,
+            status VARCHAR(20) NOT NULL DEFAULT 'sending',
+            scheduled_time VARCHAR(5) NOT NULL,
+            timezone VARCHAR(64) NOT NULL DEFAULT 'America/Sao_Paulo',
+            recipients TEXT NOT NULL DEFAULT '',
+            claimed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            sent_at TIMESTAMP,
+            error_message TEXT,
+            metadata JSONB NOT NULL DEFAULT '{}'::jsonb
+        );
+    `);
+
+    await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_daily_report_dispatches_status
+            ON daily_report_dispatches(status, report_date DESC);
     `);
 
     await pool.query(`
@@ -3062,6 +3083,7 @@ ensureLegacyTables()
         app.listen(port, () => {
             console.log(`🚀 Whatabotz API running on http://localhost:${port}`);
             console.log(`🛡️ Security: Helmet, CORS restritivo, Rate Limiting ativados`);
+            dailyReportAutomationScheduler.start();
         });
     })
     .catch((err) => {
