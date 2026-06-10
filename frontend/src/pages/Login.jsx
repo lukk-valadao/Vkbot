@@ -103,7 +103,7 @@ export default function Login() {
           </form>
 
           <footer className="pt-4 text-center">
-            <p className="text-[10px] text-textMuted font-bold uppercase tracking-[0.2em]">Whatabotz Modular v1.0</p>
+            <p className="text-[10px] text-textMuted font-bold uppercase tracking-[0.2em]">Whatabotz Modular v2.3.9</p>
           </footer>
         </div>
       </div>
