@@ -1,0 +1,54 @@
+const { buildDailyReport } = require('../services/dailyReportService');
+
+const DEFAULT_TIMEZONE = 'America/Sao_Paulo';
+
+const getSaoPauloCurrentDate = () => {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: DEFAULT_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+};
+
+const isValidDateParam = (value) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+};
+
+const createGetDailyReportHandler = ({
+  buildReport = buildDailyReport,
+  getCurrentDate = getSaoPauloCurrentDate,
+} = {}) => {
+  return async function getDailyReportHandler(req, res) {
+    const rawDate = typeof req.query?.date === 'string' ? req.query.date.trim() : '';
+    const date = rawDate || getCurrentDate();
+
+    if (!isValidDateParam(date)) {
+      return res.status(400).json({
+        error: 'Invalid date format. Use YYYY-MM-DD.',
+      });
+    }
+
+    try {
+      const report = await buildReport(req.app.locals.pool, {
+        date,
+        timezone: DEFAULT_TIMEZONE,
+      });
+      return res.json(report);
+    } catch (err) {
+      console.error('[DATABASE ERROR]', err.message);
+      return res.status(500).json({
+        error: 'Failed to build daily report',
+      });
+    }
+  };
+};
+
+module.exports = {
+  DEFAULT_TIMEZONE,
+  createGetDailyReportHandler,
+  getSaoPauloCurrentDate,
+  isValidDateParam,
+};
