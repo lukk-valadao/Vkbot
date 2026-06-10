@@ -1,46 +1,14 @@
 # Security Audit Report
 
 - Framework detected: react-spa
-- Total findings: 67
-- Critical: 55, High: 12, Medium: 0, Low: 0
+- Total findings: 61
+- Critical: 51, High: 10, Medium: 0, Low: 0
 
 ## Executive summary
 This report is evidence-oriented. Findings marked probable or manual-review should be validated in source context before remediation planning is finalized.
 
 ## Critical
 
-#### SQL injection risk detected
-- Severity: critical
-- Confidence: medium
-- Status: undefined
-- Evidence: Interpolated SQL or unsafe query method
-- Impact: undefined
-- Files: .agent/security-auditor/scripts/security-audit.js
-- Recommended fix: Use parameterized queries only
-#### LLM prompt injection exposure
-- Severity: critical
-- Confidence: high
-- Status: undefined
-- Evidence: User input flows into LLM call
-- Impact: undefined
-- Files: .agent/security-auditor/scripts/security-audit.js
-- Recommended fix: Separate system prompt, sanitize input, enforce tool allowlist, apply prompt firewall
-#### Database query injection risk
-- Severity: critical
-- Confidence: medium
-- Status: undefined
-- Evidence: User input may reach DB layer directly
-- Impact: undefined
-- Files: .agent/security-auditor/scripts/security-audit.js
-- Recommended fix: Use ORM safe queries and strict parameter binding
-#### Hardcoded secret detected
-- Severity: critical
-- Confidence: high
-- Status: undefined
-- Evidence: Secret-like pattern found in source code
-- Impact: undefined
-- Files: .agent/security-auditor/scripts/security-audit.js
-- Recommended fix: Move secrets to secure environment variables and rotate immediately
 #### SQL injection risk detected
 - Severity: critical
 - Confidence: medium
@@ -951,22 +919,6 @@ async function ensureLegacyTables() {
 - Recommended fix: Move secrets to secure environment variables and rotate immediately
 ## High
 
-#### Unsafe HTML rendering (XSS risk)
-- Severity: high
-- Confidence: medium
-- Status: undefined
-- Evidence: dangerouslySetInnerHTML usage detected
-- Impact: undefined
-- Files: .agent/security-auditor/scripts/security-audit.js
-- Recommended fix: Sanitize HTML using DOMPurify or strict whitelist rendering
-#### Token stored in insecure browser storage
-- Severity: high
-- Confidence: medium
-- Status: undefined
-- Evidence: localStorage/sessionStorage with auth data
-- Impact: undefined
-- Files: .agent/security-auditor/scripts/security-audit.js
-- Recommended fix: Use httpOnly secure cookies for sessions
 #### Unsafe HTML rendering (XSS risk)
 - Severity: high
 - Confidence: medium

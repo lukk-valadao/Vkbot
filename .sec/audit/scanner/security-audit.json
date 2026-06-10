@@ -2,73 +2,13 @@
   "framework": "react-spa",
   "root": "/app/host_project",
   "summary": {
-    "total": 67,
-    "critical": 55,
-    "high": 12,
+    "total": 61,
+    "critical": 51,
+    "high": 10,
     "medium": 0,
     "low": 0
   },
   "findings": [
-    {
-      "title": "Unsafe HTML rendering (XSS risk)",
-      "severity": "high",
-      "confidence": "medium",
-      "evidence": "dangerouslySetInnerHTML usage detected",
-      "affectedFiles": [
-        ".agent/security-auditor/scripts/security-audit.js"
-      ],
-      "recommendedFix": "Sanitize HTML using DOMPurify or strict whitelist rendering"
-    },
-    {
-      "title": "Token stored in insecure browser storage",
-      "severity": "high",
-      "confidence": "medium",
-      "evidence": "localStorage/sessionStorage with auth data",
-      "affectedFiles": [
-        ".agent/security-auditor/scripts/security-audit.js"
-      ],
-      "recommendedFix": "Use httpOnly secure cookies for sessions"
-    },
-    {
-      "title": "SQL injection risk detected",
-      "severity": "critical",
-      "confidence": "medium",
-      "evidence": "Interpolated SQL or unsafe query method",
-      "affectedFiles": [
-        ".agent/security-auditor/scripts/security-audit.js"
-      ],
-      "recommendedFix": "Use parameterized queries only"
-    },
-    {
-      "title": "LLM prompt injection exposure",
-      "severity": "critical",
-      "confidence": "high",
-      "evidence": "User input flows into LLM call",
-      "affectedFiles": [
-        ".agent/security-auditor/scripts/security-audit.js"
-      ],
-      "recommendedFix": "Separate system prompt, sanitize input, enforce tool allowlist, apply prompt firewall"
-    },
-    {
-      "title": "Database query injection risk",
-      "severity": "critical",
-      "confidence": "medium",
-      "evidence": "User input may reach DB layer directly",
-      "affectedFiles": [
-        ".agent/security-auditor/scripts/security-audit.js"
-      ],
-      "recommendedFix": "Use ORM safe queries and strict parameter binding"
-    },
-    {
-      "title": "Hardcoded secret detected",
-      "severity": "critical",
-      "confidence": "high",
-      "evidence": "Secret-like pattern found in source code",
-      "affectedFiles": [
-        ".agent/security-auditor/scripts/security-audit.js"
-      ],
-      "recommendedFix": "Move secrets to secure environment variables and rotate immediately"
-    },
     {
       "title": "Unsafe HTML rendering (XSS risk)",
       "severity": "high",
