@@ -247,3 +247,68 @@ Minha ordem segura:
 3. PDF
 4. Envio manual
 5. Envio automático
+
+## Implementações concluídas hoje
+
+1. Relatório diário
+- Serviço JSON consolidado.
+- Endpoint preview JSON.
+- Endpoint PDF.
+- Envio manual por email.
+- Rotina automática diária com anti-duplicidade.
+- Bootstrap da tabela daily_report_dispatches.
+- Testes do serviço, controller, PDF, email e automação passando.
+
+2. Validação operacional
+- JSON validado.
+- PDF direto validado.
+- Email manual validado com Maildev.
+- Anexo PDF conferido.
+- Consistência entre JSON, PDF e email confirmada.
+
+3. Frontend Financeiro
+- Botão Exportar integrado.
+- Dropdown com:
+  - Baixar PDF
+  - Enviar por email
+- PDF baixando corretamente.
+- Envio por email chamando backend.
+- Erro SMTP identificado como configuração ausente, não bug.
+
+4. SMTP / destinatário
+- Auditoria SMTP feita.
+- Causa raiz: variáveis SMTP ausentes no .env/container.
+- Fallback de destinatário implementado:
+  1. payload.to
+  2. DAILY_REPORT_EMAIL_TO
+  3. settings.company.empresa.email
+  4. erro atual
+
+5. Estado atual
+- Último commit consolidado:
+  0565bdf feat: add automatic daily report dispatch
+
+- Alterações ainda não commitadas:
+  frontend/src/pages/Finance.jsx
+  api/src/services/dailyReportEmailService.js
+  api/src/controllers/dailyReportController.js
+  api/src/services/dailyReportAutomationService.js
+  api/src/services/appointmentReceiptService.js
+  api/src/__tests__/dailyReportEmailService.test.js
+  api/src/__tests__/appointmentReceiptService.test.js
+
+6. Testes mais recentes passando:
+- dailyReportEmailService.test.js: 9/9
+- dailyReportController.test.js: 14/14
+- dailyReportService.test.js: 3/3
+- dailyReportAutomationService.test.js: 6/6
+- appointmentReceiptService.test.js: 3/3
+
+Próximo retorno ideal:
+
+1. Configurar SMTP Gmail no .env com senha de app.
+2. Reiniciar api.
+3. Testar botão Enviar por email.
+4. Se passar, fazer commit das alterações pendentes.
+
+O sistema dorme com as lâminas afiadas e o repositório mapeado.
