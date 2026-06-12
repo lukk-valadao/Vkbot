@@ -19,28 +19,34 @@ jobs:
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT }}
           script: |
-            set -e
+            set -euo pipefail
 
+            echo "== Conectado na VPS =="
             cd /home/ubuntu/Vkbot
 
-            echo "== Antes =="
+            echo "== Commit atual antes do sync =="
             git rev-parse --short HEAD
             git status --short
 
-            echo "== Atualizando repositório =="
+            echo "== Atualizando para origin/master =="
             git fetch origin master
             git reset --hard origin/master
 
-            echo "== Build =="
-            docker compose build api bot frontend
+            echo "== Commit atual após o sync =="
+            git rev-parse --short HEAD
 
-            echo "== Subindo serviços =="
-            docker compose up -d api bot frontend
+            echo "== Rebuild do frontend =="
+            docker compose build frontend
 
-            echo "== Status =="
+            echo "== Subindo apenas o frontend =="
+            docker compose up -d --no-deps frontend
+
+            echo "== Status do Docker Compose =="
             docker compose ps
 
-            echo "== Validação frontend =="
-            curl -fsSI http://127.0.0.1:8000/ | head -n 1
+            echo "== Validação HTTP do frontend =="
+            http_code="$(curl -o /dev/null -s -w '%{http_code}' http://127.0.0.1:8000/)"
+            echo "HTTP status: ${http_code}"
+            test "${http_code}" = "200"
 
-            echo "Deploy finalizado com sucesso."
+            echo "== Deploy do frontend finalizado com sucesso =="
