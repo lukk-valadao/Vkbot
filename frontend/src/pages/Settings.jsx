@@ -1466,11 +1466,23 @@ export default function Settings() {
       const isEdit = !!editingItem;
       const url = isEdit ? `${API_URL}/api/products/${editingItem.id}` : `${API_URL}/api/products`;
       const method = isEdit ? 'PUT' : 'POST';
+      const productPayload = {
+        name: productForm.name,
+        description: productForm.description || '',
+        purchase_price: productForm.purchase_price ?? '0.00',
+        price: productForm.price,
+        stock: productForm.stock,
+        commission_percent: productForm.commission_percent,
+        category: productForm.category,
+        active: productForm.active,
+        show_in_bot: productForm.show_in_bot,
+        metadata: productForm.metadata || {},
+      };
 
       const res = await fetchWithAuth(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(productForm)
+        body: JSON.stringify(productPayload)
       });
 
       if (res.ok) {
