@@ -3,8 +3,9 @@ name: Deploy VPS
 on:
   push:
     branches:
-      - master
+      - production
   workflow_dispatch:
+
 
 jobs:
   deploy:
@@ -28,9 +29,9 @@ jobs:
             git rev-parse --short HEAD
             git status --short
 
-            echo "== Atualizando para origin/master =="
-            git fetch origin master
-            git reset --hard origin/master
+            echo "== Atualizando para origin/production =="
+            git fetch origin production
+            git reset --hard origin/production
 
             echo "== Commit atual após o sync =="
             git rev-parse --short HEAD
