@@ -3,9 +3,8 @@ name: Deploy VPS
 on:
   push:
     branches:
-      - production
+      - master
   workflow_dispatch:
-
 
 jobs:
   deploy:
@@ -22,32 +21,63 @@ jobs:
           script: |
             set -euo pipefail
 
+            APP_DIR="/home/ubuntu/Vkbot"
+            APP_SERVICES="frontend api bot"
+
             echo "== Conectado na VPS =="
-            cd /home/ubuntu/Vkbot
+            cd "${APP_DIR}"
 
             echo "== Commit atual antes do sync =="
             git rev-parse --short HEAD
             git status --short
 
-            echo "== Atualizando para origin/production =="
-            git fetch origin production
-            git reset --hard origin/production
+            echo "== Atualizando para origin/master =="
+            git fetch origin master
+            git reset --hard origin/master
 
             echo "== Commit atual após o sync =="
             git rev-parse --short HEAD
+            git log --oneline -3
 
-            echo "== Rebuild do frontend =="
-            docker compose build frontend
+            echo "== Limpando artefatos não rastreados com preservação de arquivos locais sensíveis =="
+            git clean -fd \
+              -e .env \
+              -e ".env.*" \
+              -e "uploads/" \
+              -e "bot/.wwebjs_auth/" \
+              -e "bot/.wwebjs_cache/" \
+              -e "bot/assets/"
 
-            echo "== Subindo apenas o frontend =="
-            docker compose up -d --no-deps frontend
+            echo "== Status após sync/clean =="
+            git status --short
+
+            echo "== Build dos serviços da aplicação =="
+            docker compose build --pull ${APP_SERVICES}
+
+            echo "== Subindo stack completo =="
+            docker compose up -d --remove-orphans
 
             echo "== Status do Docker Compose =="
             docker compose ps
 
             echo "== Validação HTTP do frontend =="
-            http_code="$(curl -o /dev/null -s -w '%{http_code}' http://127.0.0.1:8000/)"
-            echo "HTTP status: ${http_code}"
-            test "${http_code}" = "200"
+            frontend_code="$(curl -o /dev/null -s -w '%{http_code}' http://127.0.0.1:8000/)"
+            echo "Frontend HTTP status: ${frontend_code}"
+            test "${frontend_code}" = "200"
 
-            echo "== Deploy do frontend finalizado com sucesso =="
+            echo "== Validação HTTP da API =="
+            api_code="$(curl -o /dev/null -s -w '%{http_code}' http://127.0.0.1:8001/health || true)"
+            echo "API HTTP status: ${api_code}"
+            test "${api_code}" = "200"
+
+            echo "== Confirmação do CSS QR no frontend servido =="
+            docker compose exec -T frontend sh -lc \
+              "grep -R \"qr-code-img\\|440px\\|500px\" -n /usr/share/nginx/html 2>/dev/null | head -20 || true"
+
+            echo "== Logs recentes da API =="
+            docker compose logs --tail=80 api
+
+            echo "== Logs recentes do bot =="
+            docker compose logs --tail=80 bot
+
+            echo "== Deploy finalizado com sucesso =="
