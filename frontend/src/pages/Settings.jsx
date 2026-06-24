@@ -1945,11 +1945,11 @@ export default function Settings() {
                   </svg>
                 </button>
 
-                <div className="bg-white p-6 rounded-3xl shadow-2xl flex items-center justify-center border-0 ring-1 ring-black/5 select-none">
+                <div className="bg-white p-4 sm:p-5 md:p-6 rounded-3xl shadow-2xl flex items-center justify-center border-0 ring-1 ring-black/5 select-none">
                   <img 
                     src={botStatus.qr_code} 
                     alt="QR Code WhatsApp Ampliado" 
-                    className="w-[340px] h-[340px] sm:w-[440px] sm:h-[440px] md:w-[560px] md:h-[560px] max-w-[90vw] max-h-[90vw] aspect-square object-contain bg-white"
+                    className="w-[400px] h-[400px] sm:w-[540px] sm:h-[540px] md:w-[680px] md:h-[680px] max-w-[92vw] max-h-[92vw] aspect-square object-contain bg-white"
                     style={{ imageRendering: 'crisp-edges', MozImageRendering: 'crisp-edges', WebkitImageRendering: 'pixelated' }}
                   />
                 </div>

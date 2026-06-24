@@ -43,7 +43,7 @@
 /* WhatsApp QR Code improvements */
 .qr-container {
   background-color: #ffffff !important;
-  padding: 24px !important;
+  padding: 16px !important;
   border-radius: 1.5rem;
   display: flex;
   align-items: center;
@@ -53,10 +53,10 @@
 }
 
 .qr-code-img {
-  width: 360px;
-  height: 360px;
-  min-width: 320px;
-  min-height: 320px;
+  width: 440px;
+  height: 440px;
+  min-width: 400px;
+  min-height: 400px;
   max-width: 100%;
   aspect-ratio: 1 / 1;
   background-color: #ffffff !important;
@@ -72,14 +72,14 @@
 
 @media (min-width: 1440px) {
   .qr-code-img {
-    width: 460px;
-    height: 460px;
+    width: 500px;
+    height: 500px;
   }
 }
 
 @media (max-width: 640px) {
   .qr-container {
-    padding: 18px !important;
+    padding: 14px !important;
   }
 
   .qr-code-img {
@@ -87,6 +87,6 @@
     height: auto;
     min-width: 0;
     min-height: 0;
-    max-width: 360px;
+    max-width: 380px;
   }
 }
