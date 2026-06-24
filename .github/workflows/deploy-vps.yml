@@ -46,7 +46,9 @@ jobs:
               -e "uploads/" \
               -e "bot/.wwebjs_auth/" \
               -e "bot/.wwebjs_cache/" \
-              -e "bot/assets/"
+              -e "bot/assets/" \
+              -e "bot/config/" \
+              -e "bot/license.jwt"
 
             echo "== Status após sync/clean =="
             git status --short
@@ -60,14 +62,36 @@ jobs:
             echo "== Status do Docker Compose =="
             docker compose ps
 
-            echo "== Validação HTTP do frontend =="
-            frontend_code="$(curl -o /dev/null -s -w '%{http_code}' http://127.0.0.1:8000/)"
-            echo "Frontend HTTP status: ${frontend_code}"
+            echo "== Validação HTTP do frontend com retry =="
+            frontend_code="000"
+
+            for i in $(seq 1 30); do
+              frontend_code="$(curl -o /dev/null -s -w '%{http_code}' http://127.0.0.1:8000/ || true)"
+              echo "Tentativa ${i}/30 - Frontend HTTP status: ${frontend_code}"
+
+              if [ "${frontend_code}" = "200" ]; then
+                break
+              fi
+
+              sleep 2
+            done
+
             test "${frontend_code}" = "200"
 
-            echo "== Validação HTTP da API =="
-            api_code="$(curl -o /dev/null -s -w '%{http_code}' http://127.0.0.1:8001/health || true)"
-            echo "API HTTP status: ${api_code}"
+            echo "== Validação HTTP da API com retry =="
+            api_code="000"
+
+            for i in $(seq 1 30); do
+              api_code="$(curl -o /dev/null -s -w '%{http_code}' http://127.0.0.1:8001/health || true)"
+              echo "Tentativa ${i}/30 - API HTTP status: ${api_code}"
+
+              if [ "${api_code}" = "200" ]; then
+                break
+              fi
+
+              sleep 2
+            done
+
             test "${api_code}" = "200"
 
             echo "== Confirmação do CSS QR no frontend servido =="
