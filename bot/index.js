@@ -168,8 +168,9 @@ client.on("qr", async (qr) => {
   // Gera imagem Base64 e salva no banco
   try {
     const qrImageBase64 = await qrcodeImage.toDataURL(qr, {
-      width: 800,
-      margin: 2,
+      width: 1200,
+      margin: 4,
+      errorCorrectionLevel: 'H',
       color: {
         dark: '#000000',
         light: '#FFFFFF'
