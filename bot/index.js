@@ -2,6 +2,7 @@ const qrcodeTerminal = require("qrcode-terminal");
 const qrcodeImage = require("qrcode");
 const { Client, LocalAuth } = require("whatsapp-web.js");
 const ConfigLoader = require('./src/core/loader');
+const { createClientLifecycle } = require('./src/core/clientLifecycle');
 const MessageHandler = require('./src/handlers/messageHandler');
 const db = require('./src/services/DatabaseService');
 const { verifyLicense } = require('./src/security/license');
@@ -46,6 +47,54 @@ const client = new Client({
 let messageHandler;
 let botReady = false;
 const internalPort = Number(process.env.BOT_INTERNAL_PORT || 3010);
+const sessionPath = path.join(__dirname, ".wwebjs_auth", "session");
+const runtimeLockFiles = new Set([
+  "SingletonLock",
+  "SingletonSocket",
+  "SingletonCookie",
+  "DevToolsActivePort",
+]);
+
+async function cleanupChromiumRuntimeFiles() {
+  if (!fs.existsSync(sessionPath)) {
+    return [];
+  }
+
+  const removedFiles = [];
+  const files = await fs.readdir(sessionPath);
+  for (const file of files) {
+    if (!runtimeLockFiles.has(file)) {
+      continue;
+    }
+
+    try {
+      await fs.remove(path.join(sessionPath, file));
+      removedFiles.push(file);
+    } catch (error) {
+      console.warn("[WA LIFECYCLE] cleanup_lock_remove_failed", {
+        file,
+        error: error.message,
+      });
+    }
+  }
+
+  return removedFiles;
+}
+
+const lifecycle = createClientLifecycle({
+  initialize: () => client.initialize(),
+  destroy: () => client.destroy(),
+  cleanupLocks: async () => {
+    const removedFiles = await cleanupChromiumRuntimeFiles();
+    for (const file of removedFiles) {
+      console.log(`   [CLEANUP] Removido: ${file}`);
+    }
+  },
+  logger: {
+    log: (message, details = {}) => console.log(message, details),
+    warn: (message, details = {}) => console.warn(message, details),
+  },
+});
 
 function normalizePhoneDigits(value) {
   return String(value || '').replace(/\D/g, '');
@@ -182,22 +231,31 @@ client.on("qr", async (qr) => {
   }
 });
 
+client.on("authenticated", async () => {
+  lifecycle.markConnectionHealthy("authenticated");
+});
+
 client.on("ready", async () => {
   botReady = true;
+  lifecycle.markConnectionHealthy("ready");
   console.log(`✅ ${CONFIGS.company?.empresa?.nome || 'Bot'} - Online!`);
   await db.updateBotStatus('online');
 });
 
-client.on("disconnected", async () => {
+client.on("auth_failure", async (message) => {
+  botReady = false;
+  console.warn("[WA LIFECYCLE] auth_failure", { message });
+  await db.updateBotStatus('offline');
+  await lifecycle.cleanupClientRuntime("auth_failure");
+  lifecycle.scheduleRetry("auth_failure");
+});
+
+client.on("disconnected", async (reason) => {
     botReady = false;
-    console.log("❌ Bot desconectado!");
+    console.warn("[WA LIFECYCLE] disconnected", { reason });
     await db.updateBotStatus('offline');
-    setTimeout(() => {
-      console.log("🔁 Tentando reconectar bot após desconexão...");
-      client.initialize().catch(err => {
-        console.error('❌ Falha na tentativa de reconexão:', err);
-      });
-    }, 5000);
+    await lifecycle.cleanupClientRuntime(`disconnected:${reason || "unknown"}`);
+    lifecycle.scheduleRetry(`disconnected:${reason || "unknown"}`);
 });
 
 // === INICIALIZAÇÃO ===
@@ -212,30 +270,18 @@ client.on("disconnected", async () => {
 
   // === LIMPEZA DE LOCKS DO CHROMIUM ===
   console.log('🧹 Limpando travas de sessões anteriores...');
-  const sessionPath = path.join(__dirname, ".wwebjs_auth", "session");
-  if (fs.existsSync(sessionPath)) {
-    const files = fs.readdirSync(sessionPath);
-    files.forEach(file => {
-      if (file.includes("Singleton")) {
-        try {
-          fs.removeSync(path.join(sessionPath, file));
-          console.log(`   [CLEANUP] Removido: ${file}`);
-        } catch (err) {
-          console.warn(`   [CLEANUP] Falha ao remover ${file}:`, err.message);
-        }
-      }
+  const removedFiles = await cleanupChromiumRuntimeFiles();
+  if (removedFiles.length === 0) {
+    console.log('   [CLEANUP] Nenhuma trava encontrada.');
+  } else {
+    removedFiles.forEach((file) => {
+      console.log(`   [CLEANUP] Removido: ${file}`);
     });
   }
 
   console.log('🔌 Conectando ao WhatsApp (isso pode demorar)...');
-  client.initialize().catch(err => {
-    console.error('❌ Erro na inicialização do cliente:', err);
-    setTimeout(() => {
-      console.log("🔁 Tentando inicializar novamente após erro...");
-      client.initialize().catch(retryErr => {
-        console.error('❌ Erro na reinicialização do cliente:', retryErr);
-      });
-    }, 8000);
+  lifecycle.initializeClient('startup').catch(() => {
+    // O ciclo de retry/cleanup fica centralizado no lifecycle.
   });
   console.log('⌛ Aguardando eventos do WhatsApp...');
 })();
