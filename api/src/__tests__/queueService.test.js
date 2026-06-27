@@ -20,7 +20,12 @@ function makeFakeClient(professionals = [], appointments = []) {
       }
 
       if (t.includes('select id, name from professionals')) {
-        return { rowCount: professionals.length, rows: professionals.map(p => ({ id: p.id, name: p.name })) };
+        let filtered = professionals.slice();
+        const candidateIds = params?.find((value) => Array.isArray(value));
+        if (Array.isArray(candidateIds)) {
+          filtered = filtered.filter((professional) => candidateIds.includes(professional.id));
+        }
+        return { rowCount: filtered.length, rows: filtered.map(p => ({ id: p.id, name: p.name })) };
       }
 
       if (t.includes('select professional_id from tanto_faz_assignments where round')) {
@@ -126,4 +131,15 @@ test('queueService keeps single active professional as round-robin and recommend
 
   assert.strictEqual(snapshot.da_vez_rodizio?.id, 'solo');
   assert.strictEqual(snapshot.recomendado_agora?.id, 'solo');
+});
+
+test('queueService respects candidateIds when tanto faz can use only available professionals', async () => {
+  const profs = [{ id: 'davi', name: 'Davi' }, { id: 'luciano', name: 'Luciano' }];
+  const client = makeFakeClient(profs);
+
+  const chosen = await selectNextProfessional(client, null, '2026-06-27', {
+    candidateIds: ['luciano'],
+  });
+
+  assert.strictEqual(chosen.id, 'luciano');
 });

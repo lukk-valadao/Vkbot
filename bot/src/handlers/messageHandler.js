@@ -453,6 +453,22 @@ class MessageHandler {
     return Array.isArray(this.configs.services?.lista) ? this.configs.services.lista.filter(service => service?.ativo !== false) : [];
   }
 
+  _normalizeServiceLabel(value) {
+    return String(value || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toLowerCase();
+  }
+
+  _getQuickEntryDefaultService() {
+    const services = this._getServicesList();
+    return services.find((service) => {
+      const label = this._normalizeServiceLabel(service?.name || service?.nome);
+      return label === 'corte' || label.startsWith('corte ');
+    }) || null;
+  }
+
   _getStaffList() {
     // Prioriza os dados injetados pelo ConfigLoader vindo do banco dinâmico (Dashboard)
     const dynamicStaff = this.configs.company?.staff;
@@ -688,8 +704,8 @@ class MessageHandler {
     );
   }
 
-  _getProfessionalByInput(texto) {
-    const staff = this._getStaffList();
+  _getProfessionalByInput(texto, staffList = null) {
+    const staff = Array.isArray(staffList) ? staffList : this._getStaffList();
     const normalized = this._normalizar(texto);
     const num = this._extrairNumero(texto);
 
@@ -706,6 +722,52 @@ class MessageHandler {
       normalized.includes(this._normalizar(person.nome)) ||
       normalized === this._normalizar(person.id)
     );
+  }
+
+  _getServiceStaffList(service) {
+    const staff = this._getStaffList();
+    if (!service || !Array.isArray(service.professionals) || service.professionals.length === 0) {
+      return staff;
+    }
+
+    const allowedIds = new Set(service.professionals.map(String));
+    return staff.filter((person) => allowedIds.has(String(person.id)));
+  }
+
+  async _getSelectableProfessionals(service, options = {}) {
+    const { date = null } = options;
+    const serviceStaff = this._getServiceStaffList(service);
+
+    if (!date || !service?.id || serviceStaff.length === 0) {
+      return serviceStaff;
+    }
+
+    const availableProfessionals = await this.availabilityService.getAvailableProfessionalsForDate({ service, date });
+    const availableIds = new Set(availableProfessionals.map((professional) => String(professional.id)));
+    return serviceStaff.filter((person) => availableIds.has(String(person.id)));
+  }
+
+  _renderProfessionalOptions(staff, prompt) {
+    return `${prompt}\n\n${staff.map((person, index) => `${index + 1} - ${person.name || person.nome}`).join('\n')}\n${staff.length + 1} - Tanto faz`;
+  }
+
+  async _sendBookingProfessionalOptions(client, chatId, estado, service, options = {}) {
+    const {
+      date = null,
+      promptOverride = null,
+      emptyMessage = null,
+    } = options;
+    const staff = await this._getSelectableProfessionals(service, { date });
+
+    if (staff.length === 0) {
+      const fallbackMessage = emptyMessage ||
+        this.configs.flows?.booking?.empty_slots_message ||
+        'No momento não encontrei profissionais disponíveis para essa opção. Quer tentar outra data ou outro profissional?';
+      return this._send(client, chatId, fallbackMessage);
+    }
+
+    const prompt = promptOverride || this._getMsg('flow_control.booking_professional_prompt', 'Quer escolher um profissional?');
+    return this._send(client, chatId, this._renderProfessionalOptions(staff, prompt));
   }
 
   async _sendQuickAvailability(client, chatId, professionalId = null) {
@@ -816,10 +878,19 @@ class MessageHandler {
   }
 
   async _sendBookingTimeOptions(client, chatId, estado, service, date, professionalId = null) {
-    const times = await this.availabilityService.getAvailableTimes({ service, date, professionalId, limit: 8 });
+    const times = await this.availabilityService.getAvailableTimes({ service, date, professionalId });
     estado.contexto.booking.timeOptions = times;
 
     if (times.length === 0) {
+      if (professionalId) {
+        estado.contexto.booking.professionalId = undefined;
+        delete estado.contexto.booking.professionalName;
+        return this._sendBookingProfessionalOptions(client, chatId, estado, service, {
+          date,
+          promptOverride: 'Esse profissional não possui horários disponíveis nessa data. Escolha outra opção:',
+        });
+      }
+
       const emptyMsg = this.configs.flows?.booking?.empty_slots_message || 'No momento não encontrei horários livres para essa opção. Quer tentar outra data ou outro profissional?';
       return this._send(client, chatId, emptyMsg);
     }
@@ -833,10 +904,56 @@ class MessageHandler {
     return this._send(client, chatId, `${prompt}\n\n${options}`);
   }
 
+  async _startBookingForService(client, chatId, estado, service, options = {}) {
+    if (!service?.id) {
+      estado.etapa = 'menu';
+      return this._startBookingFlow(client, chatId, estado);
+    }
+
+    const professionalSelectionRequested = Object.prototype.hasOwnProperty.call(options, 'professionalId');
+    const professionalId = professionalSelectionRequested ? options.professionalId : undefined;
+    const professionalName = professionalSelectionRequested
+      ? (options.professionalName || (professionalId ? 'Profissional selecionado' : 'Tanto faz'))
+      : undefined;
+    const allowProfessionalChoice = this.configs.company?.booking_rules?.allow_professional_choice !== false;
+
+    estado.fluxo_atual = 'agendamento';
+    estado.etapa = 'menu';
+    estado.passo_atual = 0;
+    estado.aguardando_validacao = null;
+    estado.contexto = estado.contexto || {};
+    estado.contexto.booking = {
+      serviceId: service.id,
+      serviceName: service.name || service.nome,
+      durationMin: service.duration_min || service.duracao_min,
+      professionalId,
+      professionalName,
+      date: null,
+      time: null,
+      slot: null,
+      dateOptions: [],
+      timeOptions: []
+    };
+
+    if (professionalId !== undefined) {
+      return this._sendBookingDateOptions(client, chatId, estado, service, professionalId);
+    }
+
+    if (allowProfessionalChoice) {
+      const serviceStaff = await this._getSelectableProfessionals(service);
+      if (serviceStaff.length > 0) {
+        return this._sendBookingProfessionalOptions(client, chatId, estado, service);
+      }
+    }
+
+    estado.contexto.booking.professionalId = null;
+    estado.contexto.booking.professionalName = 'Tanto faz';
+    return this._sendBookingDateOptions(client, chatId, estado, service, null);
+  }
+
   async _processBookingFlow(client, msg, estado, texto) {
     const booking = estado.contexto.booking || {};
     const services = this._getServicesList();
-    const staff = this._getStaffList();
     const textoLower = this._normalizar(texto);
 
     // 🚪 ESCAPE HATCH: Permite sair do fluxo de agendamento se o usuário desejar
@@ -860,9 +977,11 @@ class MessageHandler {
       booking.durationMin = service.duration_min || service.duracao_min;
 
       const allowProfessionalChoice = this.configs.company?.booking_rules?.allow_professional_choice !== false;
-      if (allowProfessionalChoice && staff.length > 0) {
-        const prompt = this._getMsg('flow_control.booking_professional_prompt', 'Quer escolher um profissional?');
-        return this._send(client, msg.from, `${prompt}\n\n${staff.map((person, index) => `${index + 1} - ${person.name || person.nome}`).join('\n')}\n${staff.length + 1} - Tanto faz`);
+      if (allowProfessionalChoice) {
+        const serviceStaff = await this._getSelectableProfessionals(service);
+        if (serviceStaff.length > 0) {
+          return this._sendBookingProfessionalOptions(client, msg.from, estado, service);
+        }
       }
 
       booking.professionalId = null;
@@ -871,15 +990,19 @@ class MessageHandler {
     }
 
     if (booking.professionalId === undefined) {
-      const professional = this._getProfessionalByInput(texto);
+      const service = services.find(item => item.id === booking.serviceId);
+      const selectableStaff = await this._getSelectableProfessionals(service, { date: booking.date || null });
+      const professional = this._getProfessionalByInput(texto, selectableStaff);
       if (!professional && texto.trim()) {
-        const prompt = this._getMsg('flow_control.booking_professional_prompt', 'Quer escolher um profissional?');
-        return this._send(client, msg.from, `${prompt}\n\n${staff.map((person, index) => `${index + 1} - ${person.name || person.nome}`).join('\n')}\n${staff.length + 1} - Tanto faz`);
+        return this._sendBookingProfessionalOptions(client, msg.from, estado, service, { date: booking.date || null });
       }
 
       booking.professionalId = professional?.id || null;
       booking.professionalName = professional?.name || professional?.nome || 'Tanto faz';
-      const service = services.find(item => item.id === booking.serviceId);
+      if (booking.date) {
+        return this._sendBookingTimeOptions(client, msg.from, estado, service, booking.date, booking.professionalId);
+      }
+
       return this._sendBookingDateOptions(client, msg.from, estado, service, booking.professionalId);
     }
 
@@ -2046,6 +2169,12 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
     // 3.5 ENTRADA RÁPIDA PARA CLIENTE CADASTRADO
     if (estado.etapa === 'quick_confirm_service') {
       if (num === '1') {
+        const quickService = this._getQuickEntryDefaultService();
+        if (!quickService) {
+          estado.etapa = 'menu';
+          return this._startBookingFlow(client, msg.from, estado);
+        }
+
         const lastCompleted = await db.getLastCompletedAppointmentByPhone(msg.from);
         const hasValidLastProfessional = Boolean(
           lastCompleted &&
@@ -2057,12 +2186,17 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
         if (hasValidLastProfessional) {
           estado.contexto = estado.contexto || {};
           estado.contexto.quick_last_completed = lastCompleted;
+          estado.contexto.quick_selected_service = {
+            id: quickService.id,
+            name: quickService.name || quickService.nome,
+            duration_min: quickService.duration_min || quickService.duracao_min,
+            duracao_min: quickService.duracao_min || quickService.duration_min,
+          };
           estado.etapa = 'quick_professional_preference';
           return this._sendQuickProfessionalPreferencePrompt(client, msg.from, estado);
         }
 
-        estado.etapa = 'menu';
-        return this._startBookingFlow(client, msg.from, estado);
+        return this._startBookingForService(client, msg.from, estado, quickService);
       }
 
       if (num === '2') {
@@ -2081,10 +2215,10 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
     if (estado.etapa === 'quick_professional_preference') {
       const lastCompleted = estado?.contexto?.quick_last_completed || null;
       const lastProfessional = lastCompleted?.last_professional || null;
-      const services = this._getServicesList();
-      const lastService = lastCompleted?.last_service?.id
-        ? services.find(s => String(s.id) === String(lastCompleted.last_service.id))
-        : null;
+      const quickServiceContext = estado?.contexto?.quick_selected_service || null;
+      const quickService = quickServiceContext?.id
+        ? this._getServicesList().find((service) => String(service.id) === String(quickServiceContext.id))
+        : this._getQuickEntryDefaultService();
 
       if (num === '1') {
         if (!lastProfessional?.id || !lastProfessional?.active) {
@@ -2092,61 +2226,38 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
           return this._startBookingFlow(client, msg.from, estado);
         }
 
-        if (!lastService) {
+        if (!quickService) {
           estado.etapa = 'menu';
           return this._startBookingFlow(client, msg.from, estado);
         }
 
-        estado.fluxo_atual = 'agendamento';
-        estado.etapa = 'menu';
-        estado.passo_atual = 0;
-        estado.aguardando_validacao = null;
-        estado.contexto.booking = {
-          serviceId: lastService.id,
-          serviceName: lastService.name || lastService.nome,
-          durationMin: lastService.duration_min || lastService.duracao_min,
+        delete estado.contexto.quick_last_completed;
+        delete estado.contexto.quick_selected_service;
+        return this._startBookingForService(client, msg.from, estado, quickService, {
           professionalId: lastProfessional.id,
           professionalName: lastProfessional.name,
-          date: null,
-          time: null,
-          slot: null,
-          dateOptions: [],
-          timeOptions: []
-        };
-        delete estado.contexto.quick_last_completed;
-        return this._sendBookingDateOptions(client, msg.from, estado, lastService, lastProfessional.id);
+        });
       }
 
       if (num === '2') {
-        if (!lastService) {
+        if (!quickService) {
           estado.etapa = 'menu';
           return this._startBookingFlow(client, msg.from, estado);
         }
 
-        estado.fluxo_atual = 'agendamento';
-        estado.etapa = 'menu';
-        estado.passo_atual = 0;
-        estado.aguardando_validacao = null;
-        estado.contexto.booking = {
-          serviceId: lastService.id,
-          serviceName: lastService.name || lastService.nome,
-          durationMin: lastService.duration_min || lastService.duracao_min,
+        delete estado.contexto.quick_last_completed;
+        delete estado.contexto.quick_selected_service;
+        return this._startBookingForService(client, msg.from, estado, quickService, {
           professionalId: null,
           professionalName: 'Tanto faz',
-          date: null,
-          time: null,
-          slot: null,
-          dateOptions: [],
-          timeOptions: []
-        };
-        delete estado.contexto.quick_last_completed;
-        return this._sendBookingDateOptions(client, msg.from, estado, lastService, null);
+        });
       }
 
       if (num === '3') {
-        estado.etapa = 'menu';
         delete estado.contexto.quick_last_completed;
-        return this._startBookingFlow(client, msg.from, estado);
+        const nextQuickService = quickService;
+        delete estado.contexto.quick_selected_service;
+        return this._startBookingForService(client, msg.from, estado, nextQuickService);
       }
 
       return this._sendQuickProfessionalPreferencePrompt(client, msg.from, estado);
