@@ -54,11 +54,11 @@ function formatAppointmentDate(value) {
   if (!value) return '-';
   if (value instanceof Date) {
     if (Number.isNaN(value.getTime())) return '-';
-    return value.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+    return `${String(value.getUTCDate()).padStart(2, '0')}/${String(value.getUTCMonth() + 1).padStart(2, '0')}/${value.getUTCFullYear()}`;
   }
 
   const stringValue = String(value);
-  const dateMatch = stringValue.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const dateMatch = stringValue.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T|\s)/);
   if (dateMatch) {
     const [, year, month, day] = dateMatch;
     return `${day}/${month}/${year}`;

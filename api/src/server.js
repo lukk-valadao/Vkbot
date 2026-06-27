@@ -54,6 +54,10 @@ const { ProfessionalAppointmentNotificationService } = require('./services/Profe
 const { createGetAppointmentReceiptHandler } = require('./controllers/appointmentReceiptController');
 const { createGetDailyReportHandler, createGetDailyReportPdfHandler, createSendDailyReportHandler } = require('./controllers/dailyReportController');
 const { createDailyReportAutomationScheduler } = require('./services/dailyReportAutomationService');
+const {
+    getAvailableProfessionalsForSlot,
+    isSpecificProfessionalAvailableForSlot,
+} = require('./services/appointmentAvailabilityService');
 
 const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? null : 'dev-only-change-me-jwt-secret-32-chars');
 if (!JWT_SECRET) {
@@ -1558,13 +1562,36 @@ app.post('/api/appointments', async (req, res) => {
         items = items || [];
         total_price = total_price || price;
 
+        const availableProfessionalsForSlot = await getAvailableProfessionalsForSlot(client, {
+            appointmentDate: appointment_date,
+            appointmentTime: appointment_time,
+            durationMin: duration_min,
+            companyId: company_id || null,
+        });
+
         // If preference set to any or professional_id is falsy, select next professional from queue
         if (!professional_id && professional_preference === 'any') {
             const { selectNextProfessional } = require('./services/queueService');
-            const chosen = await selectNextProfessional(client, company_id, appointment_date);
+            const chosen = await selectNextProfessional(client, company_id, appointment_date, {
+                candidateIds: availableProfessionalsForSlot.map((professional) => professional.id),
+            });
             if (chosen) {
                 professional_id = chosen.id;
                 professional_name = chosen.name;
+            } else {
+                return res.status(400).json({ error: 'No professionals available for the requested date/time' });
+            }
+        } else if (professional_id) {
+            const available = await isSpecificProfessionalAvailableForSlot(client, {
+                appointmentDate: appointment_date,
+                appointmentTime: appointment_time,
+                durationMin: duration_min,
+                professionalId: professional_id,
+                companyId: company_id || null,
+            });
+
+            if (!available) {
+                return res.status(400).json({ error: 'Professional unavailable for the requested date/time' });
             }
         }
 
@@ -1663,6 +1690,21 @@ app.post('/api/attendance-queue/walk-in', async (req, res) => {
         }
         const service = serviceRes.rows[0];
 
+        const now = new Date();
+        const arrived_at = now;
+        const appointment_date = now.toLocaleDateString('en-CA');
+        const appointment_time = now.toTimeString().split(' ')[0];
+        
+        const duration_min = service.duration_min || 30;
+        const endTimeDate = new Date(now.getTime() + duration_min * 60000);
+        const end_time = endTimeDate.toTimeString().split(' ')[0];
+        const availableProfessionalsForSlot = await getAvailableProfessionalsForSlot(client, {
+            appointmentDate: appointment_date,
+            appointmentTime: appointment_time,
+            durationMin: duration_min,
+            companyId: company_id || null,
+        });
+
         let professional_preference = 'explicit';
         let professional_name = null;
 
@@ -1671,7 +1713,9 @@ app.post('/api/attendance-queue/walk-in', async (req, res) => {
             professional_id = null;
             const { selectNextProfessional } = require('./services/queueService');
             const todayStr = new Date().toLocaleDateString('en-CA');
-            const chosen = await selectNextProfessional(client, company_id, todayStr);
+            const chosen = await selectNextProfessional(client, company_id, todayStr, {
+                candidateIds: availableProfessionalsForSlot.map((professional) => professional.id),
+            });
             if (chosen) {
                 professional_id = chosen.id;
                 professional_name = chosen.name;
@@ -1684,20 +1728,21 @@ app.post('/api/attendance-queue/walk-in', async (req, res) => {
             }
             const profRes = await client.query('SELECT name FROM professionals WHERE id = $1', [professional_id]);
             if (profRes.rowCount > 0) {
+                const available = await isSpecificProfessionalAvailableForSlot(client, {
+                    appointmentDate: appointment_date,
+                    appointmentTime: appointment_time,
+                    durationMin: duration_min,
+                    professionalId: professional_id,
+                    companyId: company_id || null,
+                });
+                if (!available) {
+                    return res.status(400).json({ error: 'Professional unavailable for the requested date/time' });
+                }
                 professional_name = profRes.rows[0].name;
             } else {
                 return res.status(400).json({ error: 'Professional not found' });
             }
         }
-
-        const now = new Date();
-        const arrived_at = now;
-        const appointment_date = now.toLocaleDateString('en-CA');
-        const appointment_time = now.toTimeString().split(' ')[0];
-        
-        const duration_min = service.duration_min || 30;
-        const endTimeDate = new Date(now.getTime() + duration_min * 60000);
-        const end_time = endTimeDate.toTimeString().split(' ')[0];
 
         const insertRes = await client.query(
             `INSERT INTO appointments (

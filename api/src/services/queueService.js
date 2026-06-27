@@ -8,24 +8,37 @@ const OPERATIONAL_STATUS_WEIGHTS = {
 
 const OPERATIONAL_STATUSES = Object.keys(OPERATIONAL_STATUS_WEIGHTS);
 
-async function getActiveProfessionals(client, companyId = null) {
-  const profsRes = companyId
-    ? await client.query(
-        'SELECT id, name FROM professionals WHERE active = true AND company_id = $1 ORDER BY name ASC',
-        [companyId]
-      )
-    : await client.query('SELECT id, name FROM professionals WHERE active = true ORDER BY name ASC');
+async function getActiveProfessionals(client, companyId = null, options = {}) {
+  const { candidateIds = null } = options;
+  const params = [];
+  const where = ['active = true'];
+
+  if (companyId) {
+    params.push(companyId);
+    where.push(`company_id = $${params.length}`);
+  }
+
+  if (Array.isArray(candidateIds)) {
+    if (candidateIds.length === 0) return [];
+    params.push(candidateIds);
+    where.push(`id = ANY($${params.length})`);
+  }
+
+  const profsRes = await client.query(
+    `SELECT id, name FROM professionals WHERE ${where.join(' AND ')} ORDER BY name ASC`,
+    params
+  );
 
   return profsRes.rows.map((row) => ({ id: row.id, name: row.name }));
 }
 
 async function getQueueCycleState(client, companyId = null, options = {}) {
-  const { forUpdate = false } = options;
+  const { forUpdate = false, candidateIds = null } = options;
   const metaQuery = `SELECT current_round FROM tanto_faz_meta WHERE id = 1${forUpdate ? ' FOR UPDATE' : ''}`;
   const metaRes = await client.query(metaQuery);
   const currentRound = metaRes.rowCount > 0 ? Number(metaRes.rows[0].current_round) : 1;
 
-  const active = await getActiveProfessionals(client, companyId);
+  const active = await getActiveProfessionals(client, companyId, { candidateIds });
   if (active.length === 0) {
     return {
       currentRound,
@@ -189,8 +202,8 @@ async function getQueueSnapshot(client, companyId = null, appointmentDate = null
   };
 }
 
-async function selectNextProfessional(client, companyId = null, appointmentDate = null) {
-  const snapshot = await getQueueSnapshot(client, companyId, appointmentDate, { forUpdate: true });
+async function selectNextProfessional(client, companyId = null, appointmentDate = null, options = {}) {
+  const snapshot = await getQueueSnapshot(client, companyId, appointmentDate, { forUpdate: true, candidateIds: options.candidateIds || null });
   const chosen = snapshot.recomendado_agora;
 
   if (!chosen) return null;

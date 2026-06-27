@@ -146,6 +146,39 @@ test('buildNotificationMessage renders booking details for the professional', ()
   assert.match(message, /R\$ 80\.00/);
 });
 
+test('buildNotificationMessage prefers appointment_date over created_at', () => {
+  const message = buildNotificationMessage({
+    customer_name: 'Oslo',
+    service_name: 'Corte',
+    appointment_date: '2026-06-27',
+    appointment_time: '11:00:00',
+    created_at: '2026-06-26T22:15:00Z',
+    professional_name: 'Luciano',
+    price: 80,
+    source: 'whatsapp',
+    professional_preference: 'explicit',
+  });
+
+  assert.match(message, /Data: 27\/06\/2026/);
+  assert.doesNotMatch(message, /Data: 26\/06\/2026/);
+});
+
+test('buildNotificationMessage keeps date-only Date objects on the same calendar day', () => {
+  const message = buildNotificationMessage({
+    customer_name: 'Oslo',
+    service_name: 'Corte',
+    appointment_date: new Date('2026-06-27T00:00:00.000Z'),
+    appointment_time: '11:00:00',
+    professional_name: 'Luciano',
+    price: 80,
+    source: 'whatsapp',
+    professional_preference: 'explicit',
+  });
+
+  assert.match(message, /Data: 27\/06\/2026/);
+  assert.doesNotMatch(message, /Data: 26\/06\/2026/);
+});
+
 test('buildRescheduledAppointmentMessage renders updated schedule details', () => {
   const message = buildRescheduledAppointmentMessage({
     customer_name: 'Oslo',
