@@ -796,6 +796,34 @@ class MessageHandler {
     delete estado.contexto.booking;
   }
 
+  _getBookingTimePageSize() {
+    return 9;
+  }
+
+  _resetBookingTimePage(booking) {
+    if (!booking) return;
+    booking.timePage = 0;
+  }
+
+  _getBookingTimePagination(booking) {
+    const timeOptions = Array.isArray(booking?.timeOptions) ? booking.timeOptions : [];
+    const pageSize = this._getBookingTimePageSize();
+    const maxPage = Math.max(0, Math.ceil(timeOptions.length / pageSize) - 1);
+    const rawPage = Number.isInteger(booking?.timePage) ? booking.timePage : 0;
+    const timePage = Math.min(Math.max(rawPage, 0), maxPage);
+    const startIndex = timePage * pageSize;
+    const endIndex = startIndex + pageSize;
+
+    return {
+      pageSize,
+      timePage,
+      startIndex,
+      endIndex,
+      visibleSlots: timeOptions.slice(startIndex, endIndex),
+      hasNextPage: endIndex < timeOptions.length,
+    };
+  }
+
   _extractDependentInfo(rawText) {
     const text = String(rawText || '').trim();
     const normalized = this._normalizar(text);
@@ -858,7 +886,8 @@ class MessageHandler {
       time: null,
       slot: null,
       dateOptions: [],
-      timeOptions: []
+      timeOptions: [],
+      timePage: 0,
     };
 
     const prompt = this._getMsg('flow_control.booking_service_prompt', 'Qual serviço você deseja?\n\n1 - Corte\n2 - Barba\n3 - Corte + Barba\n4 - Sobrancelha');
@@ -887,11 +916,17 @@ class MessageHandler {
   async _sendBookingTimeOptions(client, chatId, estado, service, date, professionalId = null) {
     const times = await this.availabilityService.getAvailableTimes({ service, date, professionalId });
     estado.contexto.booking.timeOptions = times;
+    const booking = estado.contexto.booking;
+
+    if (!Number.isInteger(booking.timePage) || booking.timePage < 0) {
+      booking.timePage = 0;
+    }
 
     if (times.length === 0) {
       if (professionalId) {
         estado.contexto.booking.professionalId = undefined;
         delete estado.contexto.booking.professionalName;
+        this._resetBookingTimePage(estado.contexto.booking);
         return this._sendBookingProfessionalOptions(client, chatId, estado, service, {
           date,
           promptOverride: 'Esse profissional não possui horários disponíveis nessa data. Escolha outra opção:',
@@ -904,11 +939,18 @@ class MessageHandler {
 
     const prompt = this._getMsg('flow_control.booking_time_prompt', 'Estes são os horários disponíveis:');
     const shouldShowProfessionalName = professionalId !== null;
-    const options = times.map((slot, index) => {
+    const { startIndex, visibleSlots, hasNextPage } = this._getBookingTimePagination(booking);
+    const options = visibleSlots.map((slot, index) => {
       const suffix = shouldShowProfessionalName && slot.professionalName ? ` (${slot.professionalName})` : '';
-      return `${index + 1} - ${slot.start}${suffix}`;
-    }).join('\n');
-    return this._send(client, chatId, `${prompt}\n\n${options}`);
+      return `${startIndex + index + 1} - ${slot.start}${suffix}`;
+    });
+
+    if (hasNextPage) {
+      options.push('0 - ...mais horários');
+    }
+
+    booking.timePage = this._getBookingTimePagination(booking).timePage;
+    return this._send(client, chatId, `${prompt}\n\n${options.join('\n')}`);
   }
 
   async _startBookingForService(client, chatId, estado, service, options = {}) {
@@ -939,7 +981,8 @@ class MessageHandler {
       time: null,
       slot: null,
       dateOptions: [],
-      timeOptions: []
+      timeOptions: [],
+      timePage: 0,
     };
 
     if (professionalId !== undefined) {
@@ -982,6 +1025,7 @@ class MessageHandler {
       booking.serviceId = service.id;
       booking.serviceName = service.name || service.nome;
       booking.durationMin = service.duration_min || service.duracao_min;
+      this._resetBookingTimePage(booking);
 
       const allowProfessionalChoice = this.configs.company?.booking_rules?.allow_professional_choice !== false;
       if (allowProfessionalChoice) {
@@ -1006,6 +1050,7 @@ class MessageHandler {
 
       booking.professionalId = professional?.id || null;
       booking.professionalName = professional?.name || professional?.nome || 'Tanto faz';
+      this._resetBookingTimePage(booking);
       if (booking.date) {
         return this._sendBookingTimeOptions(client, msg.from, estado, service, booking.date, booking.professionalId);
       }
@@ -1036,12 +1081,20 @@ class MessageHandler {
       }
 
       booking.date = selectedDate.value;
+      this._resetBookingTimePage(booking);
       const service = services.find(item => item.id === booking.serviceId);
       return this._sendBookingTimeOptions(client, msg.from, estado, service, booking.date, booking.professionalId);
     }
 
     if (!booking.time) {
       const num = this._extrairNumero(texto);
+      const { hasNextPage } = this._getBookingTimePagination(booking);
+      if (num === '0' && hasNextPage) {
+        booking.timePage += 1;
+        const service = services.find(item => item.id === booking.serviceId);
+        return this._sendBookingTimeOptions(client, msg.from, estado, service, booking.date, booking.professionalId);
+      }
+
       const selectedSlot = booking.timeOptions?.[Number(num) - 1];
       if (!selectedSlot) {
         const service = services.find(item => item.id === booking.serviceId);

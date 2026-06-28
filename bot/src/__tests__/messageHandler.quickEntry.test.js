@@ -162,7 +162,7 @@ test('tanto faz hides professional name in time options and specific keeps it', 
   assert.equal(sent[0].includes('(Davi)') || sent[0].includes('(Luciano)'), true);
 });
 
-test('time options show all available slots instead of truncating at 8', async () => {
+test('time options with up to 9 slots show all without more option', async () => {
   const handler = buildHandler();
   const sent = [];
   handler._send = async (_client, _to, text) => { sent.push(text); };
@@ -180,6 +180,255 @@ test('time options show all available slots instead of truncating at 8', async (
 
   await handler._sendBookingTimeOptions({}, 'u1', { contexto: { booking: {} } }, { id: 'svc-1' }, '2026-06-01', null);
   assert.match(sent[0], /9 - 13:00/);
+  assert.equal(sent[0].includes('0 - ...mais horários'), false);
+});
+
+test('time options paginate after 9 slots and keep global numbering', async () => {
+  const handler = buildHandler();
+  const sent = [];
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+  handler.availabilityService.getAvailableTimes = async () => ([
+    { start: '09:00' },
+    { start: '09:30' },
+    { start: '10:00' },
+    { start: '10:30' },
+    { start: '11:00' },
+    { start: '11:30' },
+    { start: '12:00' },
+    { start: '12:30' },
+    { start: '13:00' },
+    { start: '13:30' },
+    { start: '14:00' },
+  ]);
+
+  const estado = { contexto: { booking: { timePage: 0 } } };
+  await handler._sendBookingTimeOptions({}, 'u1', estado, { id: 'svc-1' }, '2026-06-01', null);
+
+  assert.match(sent[0], /1 - 09:00/);
+  assert.match(sent[0], /9 - 13:00/);
+  assert.match(sent[0], /0 - \.\.\.mais horários/);
+  assert.equal(sent[0].includes('10 - 13:30'), false);
+});
+
+test('entering 0 shows the next page of booking times', async () => {
+  const handler = buildHandler();
+  handler.configs.services = { lista: [{ id: 'svc-1', name: 'Corte', duration_min: 30, ativo: true }] };
+  handler.availabilityService.getAvailableTimes = async () => ([
+    { start: '09:00' },
+    { start: '09:30' },
+    { start: '10:00' },
+    { start: '10:30' },
+    { start: '11:00' },
+    { start: '11:30' },
+    { start: '12:00' },
+    { start: '12:30' },
+    { start: '13:00' },
+    { start: '13:30' },
+    { start: '14:00' },
+  ]);
+  const sent = [];
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+  const estado = {
+    contexto: {
+      booking: {
+        serviceId: 'svc-1',
+        serviceName: 'Corte',
+        date: '2026-06-01',
+        professionalId: null,
+        professionalName: 'Tanto faz',
+        timeOptions: [],
+        timePage: 0,
+      }
+    }
+  };
+
+  await handler._sendBookingTimeOptions({}, 'u1', estado, { id: 'svc-1', name: 'Corte', duration_min: 30 }, '2026-06-01', null);
+  sent.length = 0;
+
+  await handler._processBookingFlow({}, { from: 'u1' }, estado, '0');
+
+  assert.equal(estado.contexto.booking.timePage, 1);
+  assert.match(sent[0], /10 - 13:30/);
+  assert.match(sent[0], /11 - 14:00/);
+});
+
+test('last page does not show more option', async () => {
+  const handler = buildHandler();
+  const sent = [];
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+  handler.availabilityService.getAvailableTimes = async () => ([
+    { start: '09:00' },
+    { start: '09:30' },
+    { start: '10:00' },
+    { start: '10:30' },
+    { start: '11:00' },
+    { start: '11:30' },
+    { start: '12:00' },
+    { start: '12:30' },
+    { start: '13:00' },
+    { start: '13:30' },
+  ]);
+
+  const estado = { contexto: { booking: { timePage: 1 } } };
+  await handler._sendBookingTimeOptions({}, 'u1', estado, { id: 'svc-1' }, '2026-06-01', null);
+
+  assert.match(sent[0], /10 - 13:30/);
+  assert.equal(sent[0].includes('0 - ...mais horários'), false);
+});
+
+test('after asking for more times, global selection still picks slot 3 from full list', async () => {
+  const handler = buildHandler();
+  handler.configs.services = { lista: [{ id: 'svc-1', name: 'Corte', duration_min: 30, ativo: true }] };
+  const sent = [];
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+  const estado = {
+    nome: 'Oslo',
+    contexto: {
+      booking: {
+        serviceId: 'svc-1',
+        serviceName: 'Corte',
+        date: '2026-06-01',
+        professionalId: null,
+        professionalName: 'Tanto faz',
+        timeOptions: [
+          { start: '09:00', end: '09:30' },
+          { start: '09:30', end: '10:00' },
+          { start: '10:00', end: '10:30' },
+          { start: '10:30', end: '11:00' },
+          { start: '11:00', end: '11:30' },
+          { start: '11:30', end: '12:00' },
+          { start: '12:00', end: '12:30' },
+          { start: '12:30', end: '13:00' },
+          { start: '13:00', end: '13:30' },
+          { start: '13:30', end: '14:00' },
+          { start: '14:00', end: '14:30' },
+        ],
+        timePage: 1,
+      }
+    }
+  };
+
+  await handler._processBookingFlow({}, { from: 'u1' }, estado, '3');
+
+  assert.equal(estado.contexto.booking.time, '10:00');
+  assert.equal(estado.contexto.booking.slot.start, '10:00');
+  assert.match(sent[0], /Hora: 10:00/);
+});
+
+test('after asking for more times, selecting 10 picks the tenth slot from full list', async () => {
+  const handler = buildHandler();
+  handler.configs.services = { lista: [{ id: 'svc-1', name: 'Corte', duration_min: 30, ativo: true }] };
+  const sent = [];
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+  const estado = {
+    nome: 'Oslo',
+    contexto: {
+      booking: {
+        serviceId: 'svc-1',
+        serviceName: 'Corte',
+        date: '2026-06-01',
+        professionalId: null,
+        professionalName: 'Tanto faz',
+        timeOptions: [
+          { start: '09:00', end: '09:30' },
+          { start: '09:30', end: '10:00' },
+          { start: '10:00', end: '10:30' },
+          { start: '10:30', end: '11:00' },
+          { start: '11:00', end: '11:30' },
+          { start: '11:30', end: '12:00' },
+          { start: '12:00', end: '12:30' },
+          { start: '12:30', end: '13:00' },
+          { start: '13:00', end: '13:30' },
+          { start: '13:30', end: '14:00' },
+          { start: '14:00', end: '14:30' },
+        ],
+        timePage: 1,
+      }
+    }
+  };
+
+  await handler._processBookingFlow({}, { from: 'u1' }, estado, '10');
+
+  assert.equal(estado.contexto.booking.time, '13:30');
+  assert.equal(estado.contexto.booking.slot.start, '13:30');
+  assert.match(sent[0], /Hora: 13:30/);
+});
+
+test('invalid time number above available range re-renders current page', async () => {
+  const handler = buildHandler();
+  handler.configs.services = { lista: [{ id: 'svc-1', name: 'Corte', duration_min: 30, ativo: true }] };
+  handler.availabilityService.getAvailableTimes = async () => ([
+    { start: '09:00' },
+    { start: '09:30' },
+    { start: '10:00' },
+    { start: '10:30' },
+    { start: '11:00' },
+    { start: '11:30' },
+    { start: '12:00' },
+    { start: '12:30' },
+    { start: '13:00' },
+    { start: '13:30' },
+  ]);
+  const sent = [];
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+  const estado = {
+    contexto: {
+      booking: {
+        serviceId: 'svc-1',
+        serviceName: 'Corte',
+        date: '2026-06-01',
+        professionalId: null,
+        professionalName: 'Tanto faz',
+        timeOptions: [{ start: 'placeholder' }],
+        timePage: 1,
+      }
+    }
+  };
+
+  await handler._processBookingFlow({}, { from: 'u1' }, estado, '11');
+
+  assert.equal(estado.contexto.booking.time, undefined);
+  assert.match(sent[0], /10 - 13:30/);
+  assert.equal(sent[0].includes('0 - ...mais horários'), false);
+});
+
+test('entering 0 without next page does not select any slot and re-renders current page', async () => {
+  const handler = buildHandler();
+  handler.configs.services = { lista: [{ id: 'svc-1', name: 'Corte', duration_min: 30, ativo: true }] };
+  handler.availabilityService.getAvailableTimes = async () => ([
+    { start: '09:00' },
+    { start: '09:30' },
+    { start: '10:00' },
+    { start: '10:30' },
+    { start: '11:00' },
+    { start: '11:30' },
+    { start: '12:00' },
+    { start: '12:30' },
+    { start: '13:00' },
+    { start: '13:30' },
+  ]);
+  const sent = [];
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+  const estado = {
+    contexto: {
+      booking: {
+        serviceId: 'svc-1',
+        serviceName: 'Corte',
+        date: '2026-06-01',
+        professionalId: null,
+        professionalName: 'Tanto faz',
+        timeOptions: [{ start: 'placeholder' }],
+        timePage: 1,
+      }
+    }
+  };
+
+  await handler._processBookingFlow({}, { from: 'u1' }, estado, '0');
+
+  assert.equal(estado.contexto.booking.time, undefined);
+  assert.equal(estado.contexto.booking.timePage, 1);
+  assert.match(sent[0], /10 - 13:30/);
+  assert.equal(sent[0].includes('0 - ...mais horários'), false);
 });
 
 test('gratitude in contextual state gets friendly response without opening menu', async () => {
