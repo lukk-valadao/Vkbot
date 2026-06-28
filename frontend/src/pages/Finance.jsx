@@ -5,6 +5,7 @@ import {
   Users,
   Calendar,
   Download,
+  Mail,
   PieChart as PieChartIcon,
   BarChart3,
   RefreshCw,
@@ -23,9 +24,33 @@ const EMPTY_STATS = {
   commission_by_item_type: [],
 };
 
+const formatDateInput = (date = new Date()) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const parseRecipients = (value) => {
+  return String(value || '')
+    .split(/[,;\n]+/)
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+};
+
 export default function Finance() {
   const [stats, setStats] = useState(EMPTY_STATS);
   const [loading, setLoading] = useState(true);
+  const [dailyReportDate, setDailyReportDate] = useState(() => formatDateInput());
+  const [dailyReportMessage, setDailyReportMessage] = useState(null);
+  const [downloadingDailyReport, setDownloadingDailyReport] = useState(false);
+  const [showEmailModal, setShowEmailModal] = useState(false);
+  const [emailRecipientsInput, setEmailRecipientsInput] = useState('');
+  const [emailError, setEmailError] = useState('');
+  const [emailConfirmRecipients, setEmailConfirmRecipients] = useState([]);
+  const [sendingDailyReport, setSendingDailyReport] = useState(false);
   const [filterDates, setFilterDates] = useState(() => {
     const today = new Date();
     const tomorrow = new Date(today);
@@ -69,6 +94,142 @@ export default function Finance() {
   useEffect(() => {
     fetchStats();
   }, [filterDates.start, filterDates.end]);
+
+  const readApiError = async (response, fallback) => {
+    const contentType = response.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const data = await response.json().catch(() => null);
+      return data?.error || fallback;
+    }
+    const text = await response.text().catch(() => '');
+    return text || fallback;
+  };
+
+  const getFriendlyReportError = (message) => {
+    if (message === 'SMTP is not configured for daily report delivery.') {
+      return 'Envio de e-mail não configurado. Verifique as configurações SMTP.';
+    }
+    return message || 'Não foi possível concluir a ação do relatório diário.';
+  };
+
+  const handleDownloadDailyReport = async () => {
+    if (!dailyReportDate) {
+      setDailyReportMessage({ type: 'error', text: 'Selecione uma data para baixar o relatório diário.' });
+      return;
+    }
+
+    setDownloadingDailyReport(true);
+    setDailyReportMessage(null);
+
+    try {
+      const params = new URLSearchParams({ date: dailyReportDate });
+      const response = await fetchWithAuth(`${API_URL}/api/reports/daily/pdf?${params.toString()}`, {
+        headers: {},
+      });
+
+      if (!response.ok) {
+        const error = await readApiError(response, 'Não foi possível gerar o PDF do relatório diário.');
+        setDailyReportMessage({ type: 'error', text: getFriendlyReportError(error) });
+        return;
+      }
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `daily-report-${dailyReportDate}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      setDailyReportMessage({ type: 'success', text: 'PDF do relatório diário baixado.' });
+    } catch (error) {
+      console.error(error);
+      setDailyReportMessage({ type: 'error', text: 'API indisponível ao baixar o relatório diário.' });
+    } finally {
+      setDownloadingDailyReport(false);
+    }
+  };
+
+  const openEmailModal = () => {
+    setShowEmailModal(true);
+    setEmailRecipientsInput('');
+    setEmailError('');
+    setEmailConfirmRecipients([]);
+  };
+
+  const closeEmailModal = () => {
+    if (sendingDailyReport) return;
+    setShowEmailModal(false);
+    setEmailRecipientsInput('');
+    setEmailError('');
+    setEmailConfirmRecipients([]);
+  };
+
+  const handleValidateEmailRecipients = () => {
+    const recipients = parseRecipients(emailRecipientsInput);
+
+    if (recipients.length === 0) {
+      setEmailError('Informe pelo menos um destinatário.');
+      setEmailConfirmRecipients([]);
+      return;
+    }
+
+    const invalidRecipients = recipients.filter((recipient) => !EMAIL_PATTERN.test(recipient));
+    if (invalidRecipients.length > 0) {
+      setEmailError(`E-mail inválido: ${invalidRecipients.join(', ')}`);
+      setEmailConfirmRecipients([]);
+      return;
+    }
+
+    const uniqueRecipients = Array.from(new Set(recipients));
+    setEmailError('');
+    setEmailConfirmRecipients(uniqueRecipients);
+  };
+
+  const handleSendDailyReport = async () => {
+    if (!dailyReportDate) {
+      setEmailError('Selecione uma data para enviar o relatório diário.');
+      return;
+    }
+    if (emailConfirmRecipients.length === 0) {
+      handleValidateEmailRecipients();
+      return;
+    }
+
+    setSendingDailyReport(true);
+    setEmailError('');
+    setDailyReportMessage(null);
+
+    try {
+      const response = await fetchWithAuth(`${API_URL}/api/reports/daily/send`, {
+        method: 'POST',
+        body: JSON.stringify({
+          date: dailyReportDate,
+          to: emailConfirmRecipients,
+        }),
+      });
+
+      if (!response.ok) {
+        const error = await readApiError(response, 'Não foi possível enviar o relatório diário.');
+        setEmailError(getFriendlyReportError(error));
+        return;
+      }
+
+      const data = await response.json().catch(() => ({}));
+      const recipients = Array.isArray(data.recipients) ? data.recipients : emailConfirmRecipients;
+      setDailyReportMessage({
+        type: 'success',
+        text: `Relatório diário enviado para ${recipients.join(', ')}.`,
+      });
+      closeEmailModal();
+    } catch (error) {
+      console.error(error);
+      setEmailError('API indisponível ao enviar o relatório diário.');
+    } finally {
+      setSendingDailyReport(false);
+    }
+  };
 
   const currencyFormatter = new Intl.NumberFormat('pt-BR', {
     style: 'currency',
@@ -142,14 +303,65 @@ export default function Finance() {
           <button
             onClick={fetchStats}
             className="p-2.5 bg-white/5 text-emerald-400 rounded-xl border border-white/5 hover:bg-white/10 transition-all"
+            title="Atualizar financeiro"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
-          <button className="flex items-center gap-2 px-4 py-2.5 bg-emerald-500 text-white rounded-xl font-bold shadow-lg shadow-emerald-500/20 hover:scale-105 transition-all">
-            <Download className="w-4 h-4" /> Exportar
-          </button>
         </div>
       </header>
+
+      <section className="bg-[#0A0A0A] p-5 rounded-2xl border border-[#262626] space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-bold text-white">Relatório diário</h2>
+            <p className="text-sm text-neutral-400 mt-1">Baixe o PDF ou envie o fechamento diário por e-mail.</p>
+          </div>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+            <div className="flex items-center gap-2 bg-white/5 px-3 py-2 rounded-xl border border-white/10">
+              <Calendar className="w-4 h-4 text-neutral-400" />
+              <input
+                type="date"
+                value={dailyReportDate}
+                onChange={(e) => {
+                  setDailyReportDate(e.target.value);
+                  setDailyReportMessage(null);
+                }}
+                className="bg-transparent border-0 text-sm text-white focus:outline-none font-mono"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleDownloadDailyReport}
+              disabled={downloadingDailyReport || !dailyReportDate}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-500 text-white rounded-xl font-bold shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+            >
+              <Download className="w-4 h-4" />
+              {downloadingDailyReport ? 'Baixando...' : 'Baixar PDF'}
+            </button>
+            <button
+              type="button"
+              onClick={openEmailModal}
+              disabled={!dailyReportDate}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white/5 text-white rounded-xl font-bold border border-white/10 hover:bg-white/10 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+            >
+              <Mail className="w-4 h-4" />
+              Enviar por e-mail
+            </button>
+          </div>
+        </div>
+
+        {dailyReportMessage && (
+          <div
+            className={`rounded-xl border px-4 py-3 text-sm ${
+              dailyReportMessage.type === 'success'
+                ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-300'
+                : 'border-red-500/20 bg-red-500/10 text-red-300'
+            }`}
+          >
+            {dailyReportMessage.text}
+          </div>
+        )}
+      </section>
 
       <div className="bg-[#0A0A0A] p-4 rounded-2xl border border-[#262626] flex flex-wrap items-center gap-4">
         <div className="flex items-center gap-2 bg-white/5 p-1 rounded-xl border border-white/10">
@@ -382,6 +594,86 @@ export default function Finance() {
           </table>
         </div>
       </div>
+
+      {showEmailModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-2xl border border-[#262626] bg-[#111111] p-6 shadow-2xl space-y-5">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-[10px] text-neutral-400 uppercase tracking-[0.2em] font-black">Relatório diário</p>
+                <h3 className="text-lg font-bold text-white mt-1">Enviar por e-mail</h3>
+                <p className="text-sm text-neutral-400 mt-1">Data: {dailyReportDate}</p>
+              </div>
+              <button
+                type="button"
+                onClick={closeEmailModal}
+                disabled={sendingDailyReport}
+                className="text-neutral-400 hover:text-white text-xl leading-none px-2 disabled:opacity-50"
+                aria-label="Fechar"
+              >
+                x
+              </button>
+            </div>
+
+            {emailConfirmRecipients.length === 0 ? (
+              <div className="space-y-3">
+                <label className="block text-[10px] font-black text-neutral-400 uppercase tracking-widest">
+                  Destinatários
+                </label>
+                <textarea
+                  value={emailRecipientsInput}
+                  onChange={(event) => {
+                    setEmailRecipientsInput(event.target.value);
+                    setEmailError('');
+                  }}
+                  rows={5}
+                  className="w-full resize-none bg-[#0A0A0A] border border-[#262626] rounded-2xl px-4 py-3 focus:outline-none focus:border-emerald-500/50 text-white text-sm"
+                  placeholder="financeiro@empresa.com, gerente@empresa.com"
+                />
+                <p className="text-xs text-neutral-500">Separe múltiplos e-mails por vírgula, ponto e vírgula ou quebra de linha.</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-sm text-neutral-300">Confirme o envio do relatório diário para:</p>
+                <div className="space-y-2">
+                  {emailConfirmRecipients.map((recipient) => (
+                    <div key={recipient} className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white">
+                      {recipient}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {emailError && (
+              <div className="rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+                {emailError}
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={emailConfirmRecipients.length > 0 ? () => setEmailConfirmRecipients([]) : closeEmailModal}
+                disabled={sendingDailyReport}
+                className="px-4 py-2 rounded-xl border border-[#303030] text-neutral-300 hover:text-white hover:border-neutral-500 disabled:opacity-50 transition"
+              >
+                {emailConfirmRecipients.length > 0 ? 'Voltar' : 'Cancelar'}
+              </button>
+              <button
+                type="button"
+                onClick={emailConfirmRecipients.length > 0 ? handleSendDailyReport : handleValidateEmailRecipients}
+                disabled={sendingDailyReport}
+                className="px-4 py-2 rounded-xl bg-emerald-500 text-white font-bold hover:bg-emerald-400 disabled:opacity-50 transition"
+              >
+                {emailConfirmRecipients.length > 0
+                  ? (sendingDailyReport ? 'Enviando...' : 'Confirmar envio')
+                  : 'Continuar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
