@@ -295,6 +295,13 @@ class MessageHandler {
     return crypto.createHash('sha256').update(password).digest('hex');
   }
 
+  _hasValidCustomerPasswordPolicy(password) {
+    return typeof password === 'string'
+      && password.length >= 8
+      && /[A-Za-z]/.test(password)
+      && /\d/.test(password);
+  }
+
   _getConversationalDict() {
     const config = this.configs.messages?.conversational || {};
     return {
@@ -2620,7 +2627,7 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
       const pwInput = texto.trim();
       const pwHash = this._hashPassword(pwInput);
       if (!customer || (customer.password_hash !== pwInput && customer.password_hash !== pwHash)) {
-        return this._send(client, msg.from, "❌ PIN incorreto. Tente novamente (ou digite 0 para voltar ao menu):");
+        return this._send(client, msg.from, "❌ Senha incorreta. Tente novamente (ou digite 0 para voltar ao menu):");
       }
       estado.etapa = 'aguardando_area_cliente_submenu';
       return this._handleCustomerArea(client, msg.from, estado);
@@ -2666,7 +2673,7 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
       }
       if (num === '3') {
         estado.etapa = 'trocando_senha_atual';
-        return this._send(client, msg.from, "Para sua segurança, informe seu *PIN atual* (ou 0 para cancelar):");
+        return this._send(client, msg.from, "Para sua segurança, informe sua *senha atual* (ou 0 para cancelar):");
       }
       if (num === '0') {
         estado.etapa = 'aguardando_area_cliente_submenu';
@@ -2720,11 +2727,11 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
       const customer = await db.getCustomer(msg.from);
       const pwInput = texto.trim();
       const pwHash = this._hashPassword(pwInput);
-      if (customer.password_hash !== pwInput && customer.password_hash !== pwHash) {
-        return this._send(client, msg.from, "❌ PIN atual incorreto. Tente novamente (ou 0 para cancelar):");
+      if (!customer || (customer.password_hash !== pwInput && customer.password_hash !== pwHash)) {
+        return this._send(client, msg.from, "Senha atual incorreta.\n\nDigite sua senha atual novamente ou 0 para cancelar:");
       }
       estado.etapa = 'trocando_senha_nova';
-      return this._send(client, msg.from, "Agora, digite seu *NOVO PIN* (mínimo de 4 dígitos):");
+      return this._send(client, msg.from, "Agora, digite sua *nova senha*:");
     }
 
     if (estado.etapa === 'trocando_senha_nova') {
@@ -2732,10 +2739,12 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
         estado.etapa = 'area_cliente_dados';
         return this._handleMeusDados(client, msg.from, estado);
       }
-      if (texto.length < 4) return this._send(client, msg.from, "O PIN deve ter pelo menos 4 dígitos.");
+      if (!this._hasValidCustomerPasswordPolicy(texto)) {
+        return this._send(client, msg.from, "A nova senha precisa ter pelo menos 8 caracteres, contendo letras e números.");
+      }
       estado.contexto.nova_senha_tmp = texto;
       estado.etapa = 'trocando_senha_confirma';
-      return this._send(client, msg.from, "Por favor, *confirme* seu novo PIN:");
+      return this._send(client, msg.from, "Por favor, *confirme* sua nova senha:");
     }
 
     if (estado.etapa === 'trocando_senha_confirma') {
@@ -2744,12 +2753,14 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
         return this._handleMeusDados(client, msg.from, estado);
       }
       if (texto !== estado.contexto.nova_senha_tmp) {
-        return this._send(client, msg.from, "❌ Os PINs não coincidem. Digite o novo PIN novamente:");
+        delete estado.contexto.nova_senha_tmp;
+        estado.etapa = 'trocando_senha_nova';
+        return this._send(client, msg.from, "A nova senha e a confirmação não conferem.");
       }
       try {
         await db.updateCustomerData(msg.from, { password_hash: this._hashPassword(texto) });
         delete estado.contexto.nova_senha_tmp;
-        await this._send(client, msg.from, "✅ PIN alterado com sucesso!");
+        await this._send(client, msg.from, "Senha alterada com sucesso.");
         estado.etapa = 'area_cliente_dados';
         return this._handleMeusDados(client, msg.from, estado);
       } catch (e) {

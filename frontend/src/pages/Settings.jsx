@@ -775,19 +775,30 @@ const PasswordModal = memo(({ show, onClose, onSave, editingItem, form, setForm 
         <div className="p-4 bg-amber-500/10 border border-amber-500/20 rounded-2xl flex gap-3">
           <AlertCircle className="w-5 h-5 text-amber-500 shrink-0" />
           <p className="text-[10px] text-amber-200/70 font-medium leading-relaxed uppercase tracking-wider">
-            A nova senha deve ter pelo menos 8 caracteres. O usuário será desconectado se houver uma sessão ativa.
+            Informe a senha atual e escolha uma nova senha com pelo menos 8 caracteres, contendo letras e números.
           </p>
         </div>
         <div className="space-y-4">
           <div className="space-y-2">
+            <label className="text-[10px] font-black text-neutral-400 uppercase tracking-widest px-1">Senha Atual</label>
+            <input
+              type="password"
+              value={form.currentPassword}
+              onChange={(e) => setForm({ ...form, currentPassword: e.target.value })}
+              className="w-full bg-[#0A0A0A] border border-[#262626] rounded-2xl px-6 py-4 focus:outline-none focus:border-emerald-500/50 text-white text-sm"
+              placeholder="********"
+              autoComplete="current-password"
+            />
+          </div>
+          <div className="space-y-2">
             <label className="text-[10px] font-black text-neutral-400 uppercase tracking-widest px-1">Nova Senha</label>
             <input
               type="password"
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              value={form.newPassword}
+              onChange={(e) => setForm({ ...form, newPassword: e.target.value })}
               className="w-full bg-[#0A0A0A] border border-[#262626] rounded-2xl px-6 py-4 focus:outline-none focus:border-emerald-500/50 text-white text-sm"
               placeholder="********"
-              autoComplete="off"
+              autoComplete="new-password"
             />
           </div>
           <div className="space-y-2">
@@ -798,6 +809,7 @@ const PasswordModal = memo(({ show, onClose, onSave, editingItem, form, setForm 
               onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
               className="w-full bg-[#0A0A0A] border border-[#262626] rounded-2xl px-6 py-4 focus:outline-none focus:border-emerald-500/50 text-white text-sm"
               placeholder="********"
+              autoComplete="new-password"
             />
           </div>
         </div>
@@ -958,7 +970,7 @@ export default function Settings() {
   const [serviceForm, setServiceForm] = useState(null);
   const [productForm, setProductForm] = useState(null);
   const [userForm, setUserForm] = useState(null);
-  const [passwordForm, setPasswordForm] = useState({ password: '', confirmPassword: '' });
+  const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
 
   const [savingStatus, setSavingStatus] = useState({}); // { 'category': 'saving' | 'saved' | 'error' }
   const [openAccordion, setOpenAccordion] = useState(null);
@@ -1663,28 +1675,36 @@ export default function Settings() {
     }
 
     setEditingItem(item);
-    setPasswordForm({ password: '', confirmPassword: '' });
+    setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
     setShowPasswordModal(true);
   }, []);
 
   const handleSavePassword = useCallback(async () => {
-    if (!passwordForm.password || passwordForm.password !== passwordForm.confirmPassword) {
-      return setSystemMessage({ type: 'error', text: 'As senhas não coincidem.' });
+    if (!passwordForm.currentPassword || !passwordForm.newPassword || !passwordForm.confirmPassword) {
+      return setSystemMessage({ type: 'error', text: 'Preencha senha atual, nova senha e confirmação.' });
     }
-    if (passwordForm.password.length < 8) {
-      return setSystemMessage({ type: 'error', text: 'A nova senha deve ter pelo menos 8 caracteres.' });
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      return setSystemMessage({ type: 'error', text: 'A nova senha e a confirmação não conferem.' });
+    }
+    if (passwordForm.newPassword.length < 8 || !/[A-Za-z]/.test(passwordForm.newPassword) || !/\d/.test(passwordForm.newPassword)) {
+      return setSystemMessage({ type: 'error', text: 'A nova senha precisa ter pelo menos 8 caracteres, contendo letras e números.' });
     }
     setIsGestaoLoading(true);
     try {
       const res = await fetchWithAuth(`${API_URL}/api/users/${editingItem.id}/password`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: passwordForm.password })
+        body: JSON.stringify({
+          currentPassword: passwordForm.currentPassword,
+          newPassword: passwordForm.newPassword,
+          confirmPassword: passwordForm.confirmPassword,
+        })
       });
 
       if (res.ok) {
         setShowPasswordModal(false);
-        setSystemMessage({ type: 'success', text: 'Senha alterada com sucesso!' });
+        const data = await res.json();
+        setSystemMessage({ type: 'success', text: data.message || 'Senha alterada com sucesso.' });
       } else {
         const err = await res.json();
         setSystemMessage({ type: 'error', text: err.error || 'Falha ao alterar senha' });

@@ -134,7 +134,7 @@ app.use(express.urlencoded({ limit: '50mb', extended: true }));
 app.use('/bot_assets', express.static('/app/bot_assets'));
 
 
-const pool = new Pool({
+let pool = new Pool({
     user: process.env.DB_USER || 'whatabotz',
     host: process.env.DB_HOST || 'localhost',
     database: process.env.DB_NAME || 'whatabotz_data',
@@ -145,6 +145,18 @@ app.locals.pool = pool;
 const securityEventStore = observability.createPostgresEventStore(pool);
 const professionalAppointmentNotificationService = new ProfessionalAppointmentNotificationService({ pool });
 const dailyReportAutomationScheduler = createDailyReportAutomationScheduler({ pool });
+
+function hasValidPasswordPolicy(password) {
+    return typeof password === 'string'
+        && password.length >= 8
+        && /[A-Za-z]/.test(password)
+        && /\d/.test(password);
+}
+
+function setPoolForTesting(nextPool) {
+    pool = nextPool;
+    app.locals.pool = nextPool;
+}
 
 function setNoStoreHeaders(res) {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -1821,13 +1833,13 @@ app.put('/api/users/:id', validateBody(userUpdateSchema), async (req, res) => {
 });
 
 app.patch('/api/users/:id/password', validateBody(passwordUpdateSchema), async (req, res) => {
-    const { password } = req.body;
+    const { currentPassword, newPassword, confirmPassword } = req.body;
     const targetUserId = req.params.id;
     const requester = req.user; // Definido pelo authMiddleware
 
     try {
         // 1. Busca dados do alvo para verificar a role
-        const targetResult = await pool.query('SELECT id, name, role FROM users WHERE id = $1', [targetUserId]);
+        const targetResult = await pool.query('SELECT id, name, role, password_hash FROM users WHERE id = $1', [targetUserId]);
         if (targetResult.rowCount === 0) return res.status(404).json({ error: 'Usuário alvo não encontrado.' });
         
         const targetUser = targetResult.rows[0];
@@ -1850,14 +1862,26 @@ app.patch('/api/users/:id/password', validateBody(passwordUpdateSchema), async (
             });
         }
 
+        if (!targetUser.password_hash || !await bcrypt.compare(currentPassword, targetUser.password_hash)) {
+            return res.status(400).json({ error: 'Senha atual incorreta.' });
+        }
+
+        if (newPassword !== confirmPassword) {
+            return res.status(400).json({ error: 'A nova senha e a confirmação não conferem.' });
+        }
+
+        if (!hasValidPasswordPolicy(newPassword)) {
+            return res.status(400).json({ error: 'A nova senha precisa ter pelo menos 8 caracteres, contendo letras e números.' });
+        }
+
         // 3. Executa a alteração
-        const password_hash = await bcrypt.hash(password, 10);
+        const password_hash = await bcrypt.hash(newPassword, 10);
         await pool.query(
             'UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
             [password_hash, targetUserId]
         );
 
-        res.json({ success: true, message: 'Senha atualizada com sucesso!' });
+        res.json({ success: true, message: 'Senha alterada com sucesso.' });
     } catch (err) {
         console.error(err);
         res.status(500).json({ error: 'Erro ao processar alteração de senha.' });
@@ -3123,15 +3147,23 @@ app.use((err, req, res, next) => {
     res.status(500).json({ error: 'Internal Server Error' });
 });
 
-ensureLegacyTables()
-    .then(() => {
-        app.listen(port, () => {
-            console.log(`🚀 Whatabotz API running on http://localhost:${port}`);
-            console.log(`🛡️ Security: Helmet, CORS restritivo, Rate Limiting ativados`);
-            dailyReportAutomationScheduler.start();
+if (require.main === module) {
+    ensureLegacyTables()
+        .then(() => {
+            app.listen(port, () => {
+                console.log(`🚀 Whatabotz API running on http://localhost:${port}`);
+                console.log(`🛡️ Security: Helmet, CORS restritivo, Rate Limiting ativados`);
+                dailyReportAutomationScheduler.start();
+            });
+        })
+        .catch((err) => {
+            console.error('❌ Failed to initialize API schema:', err);
+            process.exit(1);
         });
-    })
-    .catch((err) => {
-        console.error('❌ Failed to initialize API schema:', err);
-        process.exit(1);
-    });
+}
+
+module.exports = {
+    app,
+    hasValidPasswordPolicy,
+    setPoolForTesting,
+};

@@ -105,7 +105,9 @@ const userUpdateSchema = userBaseSchema.omit({ password: true }).partial().exten
 });
 
 const passwordUpdateSchema = z.object({
-  password: z.string().min(8).max(200),
+  currentPassword: z.string().min(1).max(200),
+  newPassword: z.string().min(1).max(200),
+  confirmPassword: z.string().min(1).max(200),
 });
 
 const professionalSchema = z.object({
