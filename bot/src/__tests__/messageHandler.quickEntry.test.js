@@ -162,6 +162,26 @@ test('tanto faz hides professional name in time options and specific keeps it', 
   assert.equal(sent[0].includes('(Davi)') || sent[0].includes('(Luciano)'), true);
 });
 
+test('time options show all available slots instead of truncating at 8', async () => {
+  const handler = buildHandler();
+  const sent = [];
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+  handler.availabilityService.getAvailableTimes = async () => ([
+    { start: '09:00' },
+    { start: '09:30' },
+    { start: '10:00' },
+    { start: '10:30' },
+    { start: '11:00' },
+    { start: '11:30' },
+    { start: '12:00' },
+    { start: '12:30' },
+    { start: '13:00' },
+  ]);
+
+  await handler._sendBookingTimeOptions({}, 'u1', { contexto: { booking: {} } }, { id: 'svc-1' }, '2026-06-01', null);
+  assert.match(sent[0], /9 - 13:00/);
+});
+
 test('gratitude in contextual state gets friendly response without opening menu', async () => {
   const handler = buildHandler();
   const estado = { nome: 'Oslo', etapa: 'menu', fluxo_atual: null, contexto: {} };
@@ -178,6 +198,7 @@ test('gratitude in contextual state gets friendly response without opening menu'
 
 test('quick option 1 with valid history asks professional preference', async () => {
   const handler = buildHandler();
+  handler.configs.services = { lista: [{ id: 'svc-1', name: 'Corte', duration_min: 30, ativo: true }] };
   const estado = { nome: 'Oslo', etapa: 'quick_confirm_service', contexto: {} };
   const originalGetLast = db.getLastCompletedAppointmentByPhone;
   const sent = [];
@@ -273,9 +294,10 @@ test('quick professional preference option 1 uses same professional and loads av
     etapa: 'quick_professional_preference',
     contexto: {
       quick_last_completed: {
-        last_service: { id: 'svc-1', name: 'Corte' },
+        last_service: { id: 'svc-9', name: 'Tapa total' },
         last_professional: { id: 'davi', name: 'Davi', active: true }
-      }
+      },
+      quick_selected_service: { id: 'svc-1', name: 'Corte', duration_min: 30 }
     }
   };
   const calls = [];
@@ -288,7 +310,9 @@ test('quick professional preference option 1 uses same professional and loads av
   await handler._processInternal({ from: 'u1', body: '1' }, {});
   assert.equal(estado.fluxo_atual, 'agendamento');
   assert.equal(calls.length, 1);
+  assert.equal(calls[0].service.name, 'Corte');
   assert.equal(calls[0].professionalId, 'davi');
+  assert.equal(estado.contexto.booking.serviceName, 'Corte');
 });
 
 test('quick professional preference option 2 uses tanto faz and loads availability', async () => {
@@ -299,9 +323,10 @@ test('quick professional preference option 2 uses tanto faz and loads availabili
     etapa: 'quick_professional_preference',
     contexto: {
       quick_last_completed: {
-        last_service: { id: 'svc-1', name: 'Corte' },
+        last_service: { id: 'svc-9', name: 'Tapa total' },
         last_professional: { id: 'davi', name: 'Davi', active: true }
-      }
+      },
+      quick_selected_service: { id: 'svc-1', name: 'Corte', duration_min: 30 }
     }
   };
   const calls = [];
@@ -314,24 +339,96 @@ test('quick professional preference option 2 uses tanto faz and loads availabili
   await handler._processInternal({ from: 'u1', body: '2' }, {});
   assert.equal(estado.fluxo_atual, 'agendamento');
   assert.equal(calls.length, 1);
+  assert.equal(calls[0].service.name, 'Corte');
   assert.equal(calls[0].professionalId, null);
   assert.equal(estado.contexto.booking.professionalName, 'Tanto faz');
+  assert.equal(estado.contexto.booking.serviceName, 'Corte');
 });
 
-test('quick professional preference option 3 starts traditional booking flow', async () => {
+test('quick professional preference option 3 keeps Corte and asks for another professional', async () => {
   const handler = buildHandler();
+  handler.configs.services = { lista: [{ id: 'svc-1', name: 'Corte', duration_min: 30, ativo: true }] };
+  handler.configs.company.staff = [{ id: 'luciano', name: 'Luciano', ativo: true }];
   const estado = {
     nome: 'Oslo',
     etapa: 'quick_professional_preference',
-    contexto: { quick_last_completed: { last_service: { id: 'svc-1' }, last_professional: { id: 'davi', active: true } } }
+    contexto: {
+      quick_last_completed: { last_service: { id: 'svc-9', name: 'Tapa total' }, last_professional: { id: 'davi', active: true } },
+      quick_selected_service: { id: 'svc-1', name: 'Corte', duration_min: 30 },
+    }
   };
-  let started = false;
+  const sent = [];
   handler.carregarEstado = async () => estado;
-  handler._startBookingFlow = async () => { started = true; };
-  handler._send = async () => {};
+  handler._send = async (_client, _to, text) => { sent.push(text); };
 
   await handler._processInternal({ from: 'u1', body: '3' }, {});
-  assert.equal(started, true);
+  assert.equal(estado.contexto.booking.serviceName, 'Corte');
+  assert.equal(estado.contexto.booking.professionalId, undefined);
+  assert.match(sent[0], /Quer escolher um profissional\?/);
+  assert.match(sent[0], /1 - Luciano/);
+});
+
+test('professional options respect service staff list before date is chosen', async () => {
+  const handler = buildHandler();
+  handler.configs.services = {
+    lista: [{ id: 'svc-1', name: 'Corte', duration_min: 30, ativo: true, professionals: ['luciano'] }]
+  };
+  handler.configs.company.staff = [
+    { id: 'davi', name: 'Davi', ativo: true },
+    { id: 'luciano', name: 'Luciano', ativo: true },
+  ];
+  const sent = [];
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  await handler._startBookingForService({}, 'u1', { contexto: {} }, handler.configs.services.lista[0]);
+
+  assert.match(sent[0], /1 - Luciano/);
+  assert.equal(sent[0].includes('Davi'), false);
+});
+
+test('professional options hide staff closed on selected date', async () => {
+  const handler = buildHandler();
+  const service = { id: 'svc-1', name: 'Corte', duration_min: 30 };
+  handler.configs.company.staff = [
+    { id: 'davi', name: 'Davi', ativo: true },
+    { id: 'luciano', name: 'Luciano', ativo: true },
+  ];
+  handler.availabilityService.getAvailableProfessionalsForDate = async () => [{ id: 'luciano', name: 'Luciano' }];
+  const sent = [];
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  await handler._sendBookingProfessionalOptions({}, 'u1', { contexto: { booking: {} } }, service, { date: '2026-06-27' });
+
+  assert.match(sent[0], /1 - Luciano/);
+  assert.equal(sent[0].includes('Davi'), false);
+});
+
+test('date-known professional reselection keeps closed staff out of the list', async () => {
+  const handler = buildHandler();
+  handler.configs.services = { lista: [{ id: 'svc-1', name: 'Corte', duration_min: 30, ativo: true }] };
+  handler.configs.company.staff = [
+    { id: 'davi', name: 'Davi', ativo: true },
+    { id: 'luciano', name: 'Luciano', ativo: true },
+  ];
+  handler.availabilityService.getAvailableTimes = async (_payload) => [];
+  handler.availabilityService.getAvailableProfessionalsForDate = async () => [{ id: 'luciano', name: 'Luciano' }];
+  const estado = {
+    contexto: {
+      booking: {
+        professionalId: 'davi',
+        professionalName: 'Davi',
+        timeOptions: [],
+      }
+    }
+  };
+  const sent = [];
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  await handler._sendBookingTimeOptions({}, 'u1', estado, handler.configs.services.lista[0], '2026-06-27', 'davi');
+
+  assert.equal(estado.contexto.booking.professionalId, undefined);
+  assert.equal(sent[0].includes('Davi'), false);
+  assert.match(sent[0], /1 - Luciano/);
 });
 
 test('menu command works during quick_professional_preference', async () => {

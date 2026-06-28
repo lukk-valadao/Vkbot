@@ -27,6 +27,23 @@ class AvailabilityService {
     return this.configs.company?.business_hours?.intervalos || {};
   }
 
+  hasExplicitWorkingHoursForDay(professional, weekday) {
+    return Boolean(
+      professional &&
+      professional.working_hours &&
+      Object.prototype.hasOwnProperty.call(professional.working_hours, weekday)
+    );
+  }
+
+  getProfessionalDayHours(professional, weekday, globalDayHours = []) {
+    if (this.hasExplicitWorkingHoursForDay(professional, weekday)) {
+      const configuredHours = professional.working_hours?.[weekday];
+      return Array.isArray(configuredHours) ? configuredHours : [];
+    }
+
+    return Array.isArray(globalDayHours) ? globalDayHours : [];
+  }
+
   getWeekdayKey(date) {
     return ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'][date.getDay()];
   }
@@ -42,6 +59,12 @@ class AvailabilityService {
   timeToMinutes(time) {
     const [hours, minutes] = String(time).slice(0, 5).split(':').map(Number);
     return hours * 60 + minutes;
+  }
+
+  minutesToTime(totalMinutes) {
+    const hours = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
+    const minutes = String(totalMinutes % 60).padStart(2, '0');
+    return `${hours}:${minutes}`;
   }
 
   overlaps(startA, endA, startB, endB) {
@@ -62,6 +85,30 @@ class AvailabilityService {
     }
 
     return slots;
+  }
+
+  intersectDayHours(baseHours = [], specificHours = []) {
+    if (!Array.isArray(baseHours) || baseHours.length === 0) return [];
+    if (!Array.isArray(specificHours)) return [];
+
+    const intersections = [];
+    for (const baseRange of baseHours) {
+      const [baseStart, baseEnd] = String(baseRange || '').split('-');
+      if (!baseStart || !baseEnd) continue;
+
+      for (const specificRange of specificHours) {
+        const [specificStart, specificEnd] = String(specificRange || '').split('-');
+        if (!specificStart || !specificEnd) continue;
+
+        const startMin = Math.max(this.timeToMinutes(baseStart), this.timeToMinutes(specificStart));
+        const endMin = Math.min(this.timeToMinutes(baseEnd), this.timeToMinutes(specificEnd));
+        if (startMin >= endMin) continue;
+
+        intersections.push(`${this.minutesToTime(startMin)}-${this.minutesToTime(endMin)}`);
+      }
+    }
+
+    return intersections;
   }
 
   async getAvailabilityForDate({ service, date, professionalId = null }) {
@@ -92,9 +139,15 @@ class AvailabilityService {
     const slots = [];
 
     for (const professional of eligibleProfessionals) {
-      // REGRA: Prioriza o horário individual do barbeiro, senão usa o global da empresa
-      const profHours = professional.working_hours?.[weekday] || [];
-      const dayHours = profHours.length > 0 ? profHours : globalDayHours;
+      // Sem grade global da empresa, ninguém deve receber slot.
+      if (globalDayHours.length === 0) continue;
+
+      // [] significa folga explícita; chave ausente usa a grade global; chave presente com intervalos usa interseção.
+      const professionalDayHours = this.getProfessionalDayHours(professional, weekday, globalDayHours);
+      const hasExplicitDayConfig = this.hasExplicitWorkingHoursForDay(professional, weekday);
+      const dayHours = hasExplicitDayConfig
+        ? this.intersectDayHours(globalDayHours, professionalDayHours)
+        : globalDayHours;
 
       if (dayHours.length === 0) continue;
 
@@ -167,10 +220,28 @@ class AvailabilityService {
     return dates;
   }
 
-  async getAvailableTimes({ service, date, professionalId = null, limit = 8 }) {
+  async getAvailableTimes({ service, date, professionalId = null, limit = null }) {
     const dateObj = new Date(`${date}T00:00:00`);
     const slots = await this.getAvailabilityForDate({ service, date: dateObj, professionalId });
-    return slots.slice(0, limit);
+    if (Number.isFinite(limit) && limit >= 0) {
+      return slots.slice(0, limit);
+    }
+    return slots;
+  }
+
+  async getAvailableProfessionalsForDate({ service, date }) {
+    const slots = await this.getAvailableTimes({ service, date, professionalId: null });
+    const uniqueProfessionals = new Map();
+
+    for (const slot of slots) {
+      if (!slot.professionalId || uniqueProfessionals.has(slot.professionalId)) continue;
+      uniqueProfessionals.set(slot.professionalId, {
+        id: slot.professionalId,
+        name: slot.professionalName,
+      });
+    }
+
+    return Array.from(uniqueProfessionals.values());
   }
 
   async getQuickAvailableSlots({ limit = 5, professionalId = null }) {
