@@ -15,6 +15,12 @@ Este diretório serve como a Central de Documentação do ecossistema VKBot. Aqu
 
 * **[OPERACAO_E_DESENVOLVIMENTO.md](OPERACAO_E_DESENVOLVIMENTO.md)**
   Guia centralizado contendo a arquitetura de serviços do projeto, a configuração do ambiente de desenvolvimento local (Docker Compose), procedimentos de deploy automatizado via GitHub Actions na VPS da Oracle, rotinas de backup e diretrizes de troubleshooting de infraestrutura.
+* **[operations/current-state.md](operations/current-state.md)**
+  Estado operacional consolidado do projeto, incluindo branches oficiais, commit promovido, endpoints publicos, servicos Docker conhecidos e observacoes criticas para evitar reinicio indevido do bot.
+* **[operations/deploy-runbook.md](operations/deploy-runbook.md)**
+  Runbook objetivo para deploy oficial via `production`, deploys cirurgicos por servico e validacoes HTTP/publicas apos o GitHub Actions.
+* **[operations/deploy-history.md](operations/deploy-history.md)**
+  Registro do ciclo de deploy que promoveu `a474df7`, incluindo o deploy cirurgico da API, a promocao de `production`, o Actions bem-sucedido e a divergencia temporaria de bundle publico.
 * **[DEPLOY_ROTEIRO.md](../DEPLOY_ROTEIRO.md)** (Raiz)
   Instruções detalhadas passo a passo sobre o processo de implantação e subida de novas versões em produção na VPS.
 
@@ -31,6 +37,8 @@ Este diretório serve como a Central de Documentação do ecossistema VKBot. Aqu
 
 * **[futuro.md](../futuro.md)** (Raiz)
   Planejamento estratégico do ecossistema, contendo ideias de novas integrações, evoluções na arquitetura conversacional (projeto Nexus), relatórios gerenciais e melhorias de observabilidade e usabilidade.
+* **[roadmap/pending-implementation.md](roadmap/pending-implementation.md)**
+  Pendencias operacionais e tecnicas abertas apos o ciclo de deploy, com foco em validacao pos-deploy, risco do bot e separacao de ambientes.
 
 ---
 
