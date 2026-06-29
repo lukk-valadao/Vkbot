@@ -53,6 +53,7 @@ const {
 const { ProfessionalAppointmentNotificationService } = require('./services/ProfessionalAppointmentNotificationService');
 const { createGetAppointmentReceiptHandler } = require('./controllers/appointmentReceiptController');
 const { createGetDailyReportHandler, createGetDailyReportPdfHandler, createSendDailyReportHandler } = require('./controllers/dailyReportController');
+const { createGetPeriodReportHandler, createGetPeriodReportPdfHandler, createSendPeriodReportHandler } = require('./controllers/periodReportController');
 const { createDailyReportAutomationScheduler } = require('./services/dailyReportAutomationService');
 const {
     getAvailableProfessionalsForSlot,
@@ -1289,6 +1290,9 @@ app.get('/api/appointments/:id/receipt', createGetAppointmentReceiptHandler());
 app.get('/api/reports/daily/pdf', createGetDailyReportPdfHandler());
 app.get('/api/reports/daily', createGetDailyReportHandler());
 app.post('/api/reports/daily/send', createSendDailyReportHandler());
+app.get('/api/reports/period/pdf', createGetPeriodReportPdfHandler());
+app.get('/api/reports/period', createGetPeriodReportHandler());
+app.post('/api/reports/period/send', createSendPeriodReportHandler());
 
 app.patch('/api/appointments/:id/status', validateBody(appointmentStatusSchema), async (req, res) => {
     const { id } = req.params;

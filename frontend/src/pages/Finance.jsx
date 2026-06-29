@@ -45,12 +45,18 @@ export default function Finance() {
   const [loading, setLoading] = useState(true);
   const [dailyReportDate, setDailyReportDate] = useState(() => formatDateInput());
   const [dailyReportMessage, setDailyReportMessage] = useState(null);
+  const [periodReportRange, setPeriodReportRange] = useState(() => ({
+    start: formatDateInput(new Date(new Date().getFullYear(), new Date().getMonth(), 1)),
+    end: formatDateInput(),
+  }));
+  const [periodReportMessage, setPeriodReportMessage] = useState(null);
   const [downloadingDailyReport, setDownloadingDailyReport] = useState(false);
-  const [showEmailModal, setShowEmailModal] = useState(false);
+  const [downloadingPeriodReport, setDownloadingPeriodReport] = useState(false);
+  const [emailModalContext, setEmailModalContext] = useState(null);
   const [emailRecipientsInput, setEmailRecipientsInput] = useState('');
   const [emailError, setEmailError] = useState('');
   const [emailConfirmRecipients, setEmailConfirmRecipients] = useState([]);
-  const [sendingDailyReport, setSendingDailyReport] = useState(false);
+  const [sendingReportEmail, setSendingReportEmail] = useState(false);
   const [filterDates, setFilterDates] = useState(() => {
     const today = new Date();
     const tomorrow = new Date(today);
@@ -106,10 +112,32 @@ export default function Finance() {
   };
 
   const getFriendlyReportError = (message) => {
-    if (message === 'SMTP is not configured for daily report delivery.') {
+    if (
+      message === 'SMTP is not configured for daily report delivery.'
+      || message === 'SMTP is not configured for period report delivery.'
+    ) {
       return 'Envio de e-mail não configurado. Verifique as configurações SMTP.';
     }
-    return message || 'Não foi possível concluir a ação do relatório diário.';
+    return message || 'Não foi possível concluir a ação do relatório.';
+  };
+
+  const validatePeriodReportRange = () => {
+    if (!periodReportRange.start) {
+      setPeriodReportMessage({ type: 'error', text: 'Selecione a data inicial do relatório por período.' });
+      return false;
+    }
+
+    if (!periodReportRange.end) {
+      setPeriodReportMessage({ type: 'error', text: 'Selecione a data final do relatório por período.' });
+      return false;
+    }
+
+    if (periodReportRange.start > periodReportRange.end) {
+      setPeriodReportMessage({ type: 'error', text: 'A data inicial deve ser menor ou igual à data final.' });
+      return false;
+    }
+
+    return true;
   };
 
   const handleDownloadDailyReport = async () => {
@@ -151,16 +179,57 @@ export default function Finance() {
     }
   };
 
-  const openEmailModal = () => {
-    setShowEmailModal(true);
+  const handleDownloadPeriodReport = async () => {
+    if (!validatePeriodReportRange()) {
+      return;
+    }
+
+    setDownloadingPeriodReport(true);
+    setPeriodReportMessage(null);
+
+    try {
+      const params = new URLSearchParams({
+        startDate: periodReportRange.start,
+        endDate: periodReportRange.end,
+      });
+      const response = await fetchWithAuth(`${API_URL}/api/reports/period/pdf?${params.toString()}`, {
+        headers: {},
+      });
+
+      if (!response.ok) {
+        const error = await readApiError(response, 'Não foi possível gerar o PDF do relatório por período.');
+        setPeriodReportMessage({ type: 'error', text: getFriendlyReportError(error) });
+        return;
+      }
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `period-report-${periodReportRange.start}-to-${periodReportRange.end}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      setPeriodReportMessage({ type: 'success', text: 'PDF do relatório por período baixado.' });
+    } catch (error) {
+      console.error(error);
+      setPeriodReportMessage({ type: 'error', text: 'API indisponível ao baixar o relatório por período.' });
+    } finally {
+      setDownloadingPeriodReport(false);
+    }
+  };
+
+  const openEmailModal = (context) => {
+    setEmailModalContext(context);
     setEmailRecipientsInput('');
     setEmailError('');
     setEmailConfirmRecipients([]);
   };
 
-  const closeEmailModal = () => {
-    if (sendingDailyReport) return;
-    setShowEmailModal(false);
+  const closeEmailModal = (options = {}) => {
+    if (sendingReportEmail && !options.force) return;
+    setEmailModalContext(null);
     setEmailRecipientsInput('');
     setEmailError('');
     setEmailConfirmRecipients([]);
@@ -187,49 +256,90 @@ export default function Finance() {
     setEmailConfirmRecipients(uniqueRecipients);
   };
 
-  const handleSendDailyReport = async () => {
-    if (!dailyReportDate) {
+  const handleSendReportEmail = async () => {
+    if (!emailModalContext) {
+      return;
+    }
+
+    const isDailyReport = emailModalContext.type === 'daily';
+
+    if (isDailyReport && !dailyReportDate) {
       setEmailError('Selecione uma data para enviar o relatório diário.');
       return;
     }
+
+    if (!isDailyReport && !validatePeriodReportRange()) {
+      setEmailError('Selecione um período válido para enviar o relatório por período.');
+      return;
+    }
+
     if (emailConfirmRecipients.length === 0) {
       handleValidateEmailRecipients();
       return;
     }
 
-    setSendingDailyReport(true);
+    setSendingReportEmail(true);
     setEmailError('');
-    setDailyReportMessage(null);
+    if (isDailyReport) {
+      setDailyReportMessage(null);
+    } else {
+      setPeriodReportMessage(null);
+    }
 
     try {
-      const response = await fetchWithAuth(`${API_URL}/api/reports/daily/send`, {
-        method: 'POST',
-        body: JSON.stringify({
+      const endpoint = isDailyReport ? '/api/reports/daily/send' : '/api/reports/period/send';
+      const body = isDailyReport
+        ? {
           date: dailyReportDate,
           to: emailConfirmRecipients,
-        }),
+        }
+        : {
+          startDate: periodReportRange.start,
+          endDate: periodReportRange.end,
+          to: emailConfirmRecipients,
+        };
+
+      const response = await fetchWithAuth(`${API_URL}${endpoint}`, {
+        method: 'POST',
+        body: JSON.stringify(body),
       });
 
       if (!response.ok) {
-        const error = await readApiError(response, 'Não foi possível enviar o relatório diário.');
+        const error = await readApiError(response, isDailyReport
+          ? 'Não foi possível enviar o relatório diário.'
+          : 'Não foi possível enviar o relatório por período.');
         setEmailError(getFriendlyReportError(error));
         return;
       }
 
       const data = await response.json().catch(() => ({}));
       const recipients = Array.isArray(data.recipients) ? data.recipients : emailConfirmRecipients;
-      setDailyReportMessage({
+      const message = isDailyReport
+        ? `Relatório diário enviado para ${recipients.join(', ')}.`
+        : `Relatório por período enviado para ${recipients.join(', ')}.`;
+      const setter = isDailyReport ? setDailyReportMessage : setPeriodReportMessage;
+      setter({
         type: 'success',
-        text: `Relatório diário enviado para ${recipients.join(', ')}.`,
+        text: message,
       });
-      closeEmailModal();
+      closeEmailModal({ force: true });
     } catch (error) {
       console.error(error);
-      setEmailError('API indisponível ao enviar o relatório diário.');
+      setEmailError(isDailyReport
+        ? 'API indisponível ao enviar o relatório diário.'
+        : 'API indisponível ao enviar o relatório por período.');
     } finally {
-      setSendingDailyReport(false);
+      setSendingReportEmail(false);
     }
   };
+
+  const emailModalTitle = emailModalContext?.type === 'period' ? 'Relatório por período' : 'Relatório diário';
+  const emailModalDetails = emailModalContext?.type === 'period'
+    ? `Período: ${periodReportRange.start || '-'} até ${periodReportRange.end || '-'}`
+    : `Data: ${dailyReportDate || '-'}`;
+  const emailModalConfirmLabel = emailModalContext?.type === 'period'
+    ? 'Confirme o envio do relatório por período para:'
+    : 'Confirme o envio do relatório diário para:';
 
   const currencyFormatter = new Intl.NumberFormat('pt-BR', {
     style: 'currency',
@@ -340,7 +450,7 @@ export default function Finance() {
             </button>
             <button
               type="button"
-              onClick={openEmailModal}
+              onClick={() => openEmailModal({ type: 'daily' })}
               disabled={!dailyReportDate}
               className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white/5 text-white rounded-xl font-bold border border-white/10 hover:bg-white/10 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
             >
@@ -359,6 +469,79 @@ export default function Finance() {
             }`}
           >
             {dailyReportMessage.text}
+          </div>
+        )}
+      </section>
+
+      <section className="bg-[#0A0A0A] p-5 rounded-2xl border border-[#262626] space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-bold text-white">Relatório por período</h2>
+            <p className="text-sm text-neutral-400 mt-1">Gere um PDF consolidado por intervalo e envie por e-mail com confirmação.</p>
+          </div>
+          <div className="flex flex-col xl:flex-row xl:items-center gap-3">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <div className="flex items-center gap-2 bg-white/5 px-3 py-2 rounded-xl border border-white/10">
+                <Calendar className="w-4 h-4 text-neutral-400" />
+                <div className="flex flex-col">
+                  <span className="text-[10px] uppercase tracking-widest text-neutral-500 font-black">Data inicial</span>
+                  <input
+                    type="date"
+                    value={periodReportRange.start}
+                    onChange={(e) => {
+                      setPeriodReportRange((prev) => ({ ...prev, start: e.target.value }));
+                      setPeriodReportMessage(null);
+                    }}
+                    className="bg-transparent border-0 text-sm text-white focus:outline-none font-mono"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center gap-2 bg-white/5 px-3 py-2 rounded-xl border border-white/10">
+                <Calendar className="w-4 h-4 text-neutral-400" />
+                <div className="flex flex-col">
+                  <span className="text-[10px] uppercase tracking-widest text-neutral-500 font-black">Data final</span>
+                  <input
+                    type="date"
+                    value={periodReportRange.end}
+                    onChange={(e) => {
+                      setPeriodReportRange((prev) => ({ ...prev, end: e.target.value }));
+                      setPeriodReportMessage(null);
+                    }}
+                    className="bg-transparent border-0 text-sm text-white focus:outline-none font-mono"
+                  />
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleDownloadPeriodReport}
+              disabled={downloadingPeriodReport || !periodReportRange.start || !periodReportRange.end}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-500 text-white rounded-xl font-bold shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+            >
+              <Download className="w-4 h-4" />
+              {downloadingPeriodReport ? 'Baixando...' : 'Baixar PDF'}
+            </button>
+            <button
+              type="button"
+              onClick={() => openEmailModal({ type: 'period' })}
+              disabled={!periodReportRange.start || !periodReportRange.end}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white/5 text-white rounded-xl font-bold border border-white/10 hover:bg-white/10 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+            >
+              <Mail className="w-4 h-4" />
+              Enviar por e-mail
+            </button>
+          </div>
+        </div>
+
+        {periodReportMessage && (
+          <div
+            className={`rounded-xl border px-4 py-3 text-sm ${
+              periodReportMessage.type === 'success'
+                ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-300'
+                : 'border-red-500/20 bg-red-500/10 text-red-300'
+            }`}
+          >
+            {periodReportMessage.text}
           </div>
         )}
       </section>
@@ -595,19 +778,19 @@ export default function Finance() {
         </div>
       </div>
 
-      {showEmailModal && (
+      {emailModalContext && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-2xl border border-[#262626] bg-[#111111] p-6 shadow-2xl space-y-5">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-[10px] text-neutral-400 uppercase tracking-[0.2em] font-black">Relatório diário</p>
+                <p className="text-[10px] text-neutral-400 uppercase tracking-[0.2em] font-black">{emailModalTitle}</p>
                 <h3 className="text-lg font-bold text-white mt-1">Enviar por e-mail</h3>
-                <p className="text-sm text-neutral-400 mt-1">Data: {dailyReportDate}</p>
+                <p className="text-sm text-neutral-400 mt-1">{emailModalDetails}</p>
               </div>
               <button
                 type="button"
                 onClick={closeEmailModal}
-                disabled={sendingDailyReport}
+                disabled={sendingReportEmail}
                 className="text-neutral-400 hover:text-white text-xl leading-none px-2 disabled:opacity-50"
                 aria-label="Fechar"
               >
@@ -634,7 +817,7 @@ export default function Finance() {
               </div>
             ) : (
               <div className="space-y-3">
-                <p className="text-sm text-neutral-300">Confirme o envio do relatório diário para:</p>
+                <p className="text-sm text-neutral-300">{emailModalConfirmLabel}</p>
                 <div className="space-y-2">
                   {emailConfirmRecipients.map((recipient) => (
                     <div key={recipient} className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white">
@@ -655,19 +838,19 @@ export default function Finance() {
               <button
                 type="button"
                 onClick={emailConfirmRecipients.length > 0 ? () => setEmailConfirmRecipients([]) : closeEmailModal}
-                disabled={sendingDailyReport}
+                disabled={sendingReportEmail}
                 className="px-4 py-2 rounded-xl border border-[#303030] text-neutral-300 hover:text-white hover:border-neutral-500 disabled:opacity-50 transition"
               >
                 {emailConfirmRecipients.length > 0 ? 'Voltar' : 'Cancelar'}
               </button>
               <button
                 type="button"
-                onClick={emailConfirmRecipients.length > 0 ? handleSendDailyReport : handleValidateEmailRecipients}
-                disabled={sendingDailyReport}
+                onClick={emailConfirmRecipients.length > 0 ? handleSendReportEmail : handleValidateEmailRecipients}
+                disabled={sendingReportEmail}
                 className="px-4 py-2 rounded-xl bg-emerald-500 text-white font-bold hover:bg-emerald-400 disabled:opacity-50 transition"
               >
                 {emailConfirmRecipients.length > 0
-                  ? (sendingDailyReport ? 'Enviando...' : 'Confirmar envio')
+                  ? (sendingReportEmail ? 'Enviando...' : 'Confirmar envio')
                   : 'Continuar'}
               </button>
             </div>
