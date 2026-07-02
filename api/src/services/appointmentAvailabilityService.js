@@ -274,6 +274,50 @@ async function isSpecificProfessionalAvailableForSlot(client, {
   return slots.some((slot) => slot.start === String(appointmentTime).slice(0, 5));
 }
 
+async function getProfessionalsWithoutAppointmentConflictForInterval(client, {
+  appointmentDate,
+  appointmentTime,
+  endTime,
+  companyId = null,
+  professionalId = null,
+  candidateIds = null,
+  blockingStatuses = ACTIVE_BOOKING_STATUSES,
+}) {
+  const dateStr = normalizeDateOnly(appointmentDate);
+  const startTime = String(appointmentTime || '').slice(0, 5);
+  const finishTime = String(endTime || '').slice(0, 5);
+
+  if (!dateStr || !startTime || !finishTime) return [];
+
+  const professionals = await getActiveProfessionalsForAvailability(client, {
+    companyId,
+    professionalId,
+    candidateIds,
+  });
+
+  if (!professionals.length) return [];
+
+  const appointmentsRes = await client.query(
+    `SELECT professional_id, appointment_time, end_time
+     FROM appointments
+     WHERE appointment_date = $1
+       AND status = ANY($2)`,
+    [dateStr, blockingStatuses]
+  );
+
+  return professionals
+    .filter((professional) => !appointmentsRes.rows.some((appointment) => {
+      if (appointment.professional_id !== professional.id) return false;
+      return overlaps(startTime, finishTime, appointment.appointment_time, appointment.end_time);
+    }))
+    .map((professional) => ({
+      id: professional.id,
+      name: professional.name,
+      working_hours: professional.working_hours,
+      company_id: professional.company_id || null,
+    }));
+}
+
 module.exports = {
   ACTIVE_BOOKING_STATUSES,
   normalizeDateOnly,
@@ -291,4 +335,5 @@ module.exports = {
   getAvailabilityForAppointmentDate,
   getAvailableProfessionalsForSlot,
   isSpecificProfessionalAvailableForSlot,
+  getProfessionalsWithoutAppointmentConflictForInterval,
 };

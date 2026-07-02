@@ -58,6 +58,7 @@ const { createDailyReportAutomationScheduler } = require('./services/dailyReport
 const {
     getAvailableProfessionalsForSlot,
     isSpecificProfessionalAvailableForSlot,
+    getProfessionalsWithoutAppointmentConflictForInterval,
 } = require('./services/appointmentAvailabilityService');
 
 const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? null : 'dev-only-change-me-jwt-secret-32-chars');
@@ -157,6 +158,7 @@ function hasValidPasswordPolicy(password) {
 function setPoolForTesting(nextPool) {
     pool = nextPool;
     app.locals.pool = nextPool;
+    professionalAppointmentNotificationService.pool = nextPool;
 }
 
 function setNoStoreHeaders(res) {
@@ -1714,10 +1716,10 @@ app.post('/api/attendance-queue/walk-in', async (req, res) => {
         const duration_min = service.duration_min || 30;
         const endTimeDate = new Date(now.getTime() + duration_min * 60000);
         const end_time = endTimeDate.toTimeString().split(' ')[0];
-        const availableProfessionalsForSlot = await getAvailableProfessionalsForSlot(client, {
+        const walkInAvailableProfessionals = await getProfessionalsWithoutAppointmentConflictForInterval(client, {
             appointmentDate: appointment_date,
             appointmentTime: appointment_time,
-            durationMin: duration_min,
+            endTime: end_time,
             companyId: company_id || null,
         });
 
@@ -1730,32 +1732,37 @@ app.post('/api/attendance-queue/walk-in', async (req, res) => {
             const { selectNextProfessional } = require('./services/queueService');
             const todayStr = new Date().toLocaleDateString('en-CA');
             const chosen = await selectNextProfessional(client, company_id, todayStr, {
-                candidateIds: availableProfessionalsForSlot.map((professional) => professional.id),
+                candidateIds: walkInAvailableProfessionals.map((professional) => professional.id),
             });
             if (chosen) {
                 professional_id = chosen.id;
                 professional_name = chosen.name;
             } else {
-                return res.status(400).json({ error: 'No active professionals available to assign' });
+                return res.status(400).json({ error: 'No professional available for walk-in at this time' });
             }
         } else {
             if (typeof professional_id !== 'string') {
                 return res.status(400).json({ error: 'Invalid professional_id' });
             }
-            const profRes = await client.query('SELECT name FROM professionals WHERE id = $1', [professional_id]);
-            if (profRes.rowCount > 0) {
-                const available = await isSpecificProfessionalAvailableForSlot(client, {
-                    appointmentDate: appointment_date,
-                    appointmentTime: appointment_time,
-                    durationMin: duration_min,
-                    professionalId: professional_id,
-                    companyId: company_id || null,
-                });
-                if (!available) {
-                    return res.status(400).json({ error: 'Professional unavailable for the requested date/time' });
+            const availableProfessionals = await getProfessionalsWithoutAppointmentConflictForInterval(client, {
+                appointmentDate: appointment_date,
+                appointmentTime: appointment_time,
+                endTime: end_time,
+                professionalId: professional_id,
+                companyId: company_id || null,
+            });
+            if (availableProfessionals.length === 0) {
+                const profRes = await client.query('SELECT name, active FROM professionals WHERE id = $1', [professional_id]);
+                if (profRes.rowCount === 0) {
+                    return res.status(400).json({ error: 'Professional not found' });
                 }
-                professional_name = profRes.rows[0].name;
-            } else {
+                if (profRes.rows[0].active === false) {
+                    return res.status(400).json({ error: 'Professional not active' });
+                }
+                return res.status(400).json({ error: 'Professional unavailable for walk-in at this time' });
+            }
+            professional_name = availableProfessionals[0].name;
+            if (!professional_name) {
                 return res.status(400).json({ error: 'Professional not found' });
             }
         }

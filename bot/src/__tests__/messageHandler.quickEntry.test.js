@@ -127,13 +127,23 @@ test('new customer first contact shows simplified initial prompt', async () => {
 test('initial prompt option 1 starts booking flow', async () => {
   const handler = buildHandler();
   const estado = { nome: null, etapa: 'inicio_opcoes', contexto: {} };
-  let started = false;
+  const originalGetCustomer = db.getCustomer;
+  const sent = [];
   handler.carregarEstado = async () => estado;
-  handler._startBookingFlow = async () => { started = true; };
-  handler._send = async () => {};
+  handler.bookingService.canUserCreateBooking = async () => ({ allowed: true, activeBookings: 0 });
+  handler._getServicesList = () => [{ id: 'svc-1', name: 'Corte' }, { id: 'svc-2', name: 'Barba' }];
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+  db.getCustomer = async () => null;
 
-  await handler._processInternal({ from: 'u2', body: '1' }, {});
-  assert.equal(started, true);
+  try {
+    await handler._processInternal({ from: 'u2', body: '1' }, {});
+  } finally {
+    db.getCustomer = originalGetCustomer;
+  }
+
+  assert.equal(estado.fluxo_atual, 'agendamento');
+  assert.match(sent[0], /Este é um agendamento automático/i);
+  assert.match(sent[0], /Qual serviço você deseja\?/i);
 });
 
 test('initial prompt option 2 opens full main menu', async () => {
@@ -147,6 +157,51 @@ test('initial prompt option 2 opens full main menu', async () => {
   await handler._processInternal({ from: 'u2', body: '2' }, {});
   assert.equal(estado.etapa, 'menu');
   assert.equal(menuShown, true);
+});
+
+test('menu option 1 starts booking flow with a single guidance message', async () => {
+  const handler = buildHandler();
+  const estado = { nome: null, etapa: 'menu', fluxo_atual: null, contexto: {} };
+  const originalGetCustomer = db.getCustomer;
+  const sent = [];
+  handler.carregarEstado = async () => estado;
+  handler.bookingService.canUserCreateBooking = async () => ({ allowed: true, activeBookings: 0 });
+  handler._getServicesList = () => [{ id: 'svc-1', name: 'Corte' }];
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+  db.getCustomer = async () => null;
+
+  try {
+    await handler._processInternal({ from: 'u2', body: '1' }, {});
+  } finally {
+    db.getCustomer = originalGetCustomer;
+  }
+
+  assert.equal(estado.fluxo_atual, 'agendamento');
+  assert.match(sent[0], /Este é um agendamento automático/i);
+  assert.match(sent[0], /1 - Corte/);
+});
+
+test('invalid service input re-renders service list without repeating booking guidance', async () => {
+  const handler = buildHandler();
+  const estado = { nome: null, etapa: 'menu', fluxo_atual: null, contexto: {} };
+  const originalGetCustomer = db.getCustomer;
+  const sent = [];
+  handler.bookingService.canUserCreateBooking = async () => ({ allowed: true, activeBookings: 0 });
+  handler._getServicesList = () => [{ id: 'svc-1', name: 'Corte' }, { id: 'svc-2', name: 'Barba' }];
+  handler._getServiceByInput = () => null;
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+  db.getCustomer = async () => null;
+
+  try {
+    await handler._startBookingFlow({}, 'u2', estado);
+    await handler._processBookingFlow({}, { from: 'u2' }, estado, 'texto invalido');
+  } finally {
+    db.getCustomer = originalGetCustomer;
+  }
+
+  assert.match(sent[0], /Este é um agendamento automático/i);
+  assert.match(sent[1], /Qual serviço você deseja\?/i);
+  assert.equal(/Este é um agendamento automático/i.test(sent[1]), false);
 });
 
 test('registered customer gets quick entry again from menu greeting', async () => {

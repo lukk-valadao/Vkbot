@@ -905,11 +905,12 @@ class MessageHandler {
 
     const prompt = this._getMsg('flow_control.booking_service_prompt', 'Qual serviço você deseja?\n\n1 - Corte\n2 - Barba\n3 - Corte + Barba\n4 - Sobrancelha');
     const services = this._getServicesList();
+    const bookingGuidance = 'Este é um agendamento automático 🤖\nPara evitar erro, responda apenas com o número da opção desejada.';
     const dynamicPrompt = services.length > 0
       ? `Qual serviço você deseja?\n\n${services.map((service, index) => `${index + 1} - ${service.name || service.nome}`).join('\n')}`
       : prompt;
 
-    return this._send(client, chatId, dynamicPrompt);
+    return this._send(client, chatId, `${bookingGuidance}\n\n${dynamicPrompt}`);
   }
 
   async _finalizeFirstBookingWithMinimalCustomer(client, msg, estado, service, slot) {

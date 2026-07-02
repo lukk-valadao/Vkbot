@@ -7,6 +7,7 @@ const {
   intersectDayHours,
   getAvailableProfessionalsForSlot,
   isSpecificProfessionalAvailableForSlot,
+  getProfessionalsWithoutAppointmentConflictForInterval,
 } = require('../services/appointmentAvailabilityService');
 
 function createFakeClient({
@@ -172,4 +173,85 @@ test('explicit professional outside partial weekday schedule is unavailable befo
 
   assert.equal(unavailableEarly, false);
   assert.equal(availableAtStart, true);
+});
+
+test('walk-in explicit professional outside formal grade remains eligible when there is no real conflict', async () => {
+  const client = createFakeClient({
+    settings: {
+      business_hours: { intervalos: { sab: [] } },
+      booking_rules: { slot_interval_min: 30 },
+    },
+    professionals: [
+      { id: 'davi', name: 'Davi', active: true, company_id: 'company-1', working_hours: { sab: [] } },
+    ],
+    appointments: [],
+  });
+
+  const available = await getProfessionalsWithoutAppointmentConflictForInterval(client, {
+    appointmentDate: '2026-06-27',
+    appointmentTime: '09:00:00',
+    endTime: '09:30:00',
+    professionalId: 'davi',
+    companyId: 'company-1',
+  });
+
+  assert.deepEqual(available.map((professional) => ({ id: professional.id, name: professional.name })), [
+    { id: 'davi', name: 'Davi' },
+  ]);
+});
+
+test('walk-in explicit professional with overlapping active appointment is rejected by real conflict only', async () => {
+  const client = createFakeClient({
+    professionals: [
+      { id: 'davi', name: 'Davi', active: true, company_id: 'company-1', working_hours: { sab: [] } },
+    ],
+    appointments: [
+      {
+        professional_id: 'davi',
+        appointment_date: '2026-06-27',
+        appointment_time: '09:00:00',
+        end_time: '09:30:00',
+        status: 'waiting',
+      },
+    ],
+  });
+
+  const available = await getProfessionalsWithoutAppointmentConflictForInterval(client, {
+    appointmentDate: '2026-06-27',
+    appointmentTime: '09:10:00',
+    endTime: '09:40:00',
+    professionalId: 'davi',
+    companyId: 'company-1',
+  });
+
+  assert.deepEqual(available, []);
+});
+
+test('walk-in tanto faz returns only professionals without real conflict regardless of formal grade', async () => {
+  const client = createFakeClient({
+    professionals: [
+      { id: 'davi', name: 'Davi', active: true, company_id: 'company-1', working_hours: { sab: [] } },
+      { id: 'luciano', name: 'Luciano', active: true, company_id: 'company-1', working_hours: { sab: [] } },
+    ],
+    appointments: [
+      {
+        professional_id: 'davi',
+        appointment_date: '2026-06-27',
+        appointment_time: '09:00:00',
+        end_time: '09:30:00',
+        status: 'in_progress',
+      },
+    ],
+  });
+
+  const available = await getProfessionalsWithoutAppointmentConflictForInterval(client, {
+    appointmentDate: '2026-06-27',
+    appointmentTime: '09:00:00',
+    endTime: '09:30:00',
+    companyId: 'company-1',
+  });
+
+  assert.deepEqual(available.map((professional) => ({ id: professional.id, name: professional.name })), [
+    { id: 'luciano', name: 'Luciano' },
+  ]);
 });
