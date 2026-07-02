@@ -59,6 +59,30 @@ test('quick option 1 starts booking flow', async () => {
   assert.equal(estado.etapa, 'menu');
 });
 
+test('quick option 1 shows booking guidance before quick professional preference', async () => {
+  const handler = buildHandler();
+  const originalGetLastCompletedAppointmentByPhone = db.getLastCompletedAppointmentByPhone;
+  const estado = { nome: 'Oslo', etapa: 'quick_confirm_service', contexto: {} };
+  const sent = [];
+  handler.carregarEstado = async () => estado;
+  handler._getQuickEntryDefaultService = () => ({ id: 'svc-1', name: 'Corte', duration_min: 30 });
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+  db.getLastCompletedAppointmentByPhone = async () => ({
+    last_professional: { id: 'prof-1', name: 'Barba Negra', active: true }
+  });
+
+  try {
+    await handler._processInternal({ from: 'u1', body: '1' }, {});
+  } finally {
+    db.getLastCompletedAppointmentByPhone = originalGetLastCompletedAppointmentByPhone;
+  }
+
+  assert.equal(estado.etapa, 'quick_professional_preference');
+  assert.match(sent[0], /Este é um agendamento automático/i);
+  assert.match(sent[0], /Seu último atendimento foi com Barba Negra/i);
+  assert.match(sent[0], /1 - Sim, Barba Negra/i);
+});
+
 test('quick option 2 shows services list', async () => {
   const handler = buildHandler();
   const estado = { nome: 'Oslo', etapa: 'quick_confirm_service', contexto: {} };

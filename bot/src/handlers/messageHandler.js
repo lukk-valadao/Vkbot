@@ -459,13 +459,17 @@ class MessageHandler {
     return this._send(client, chatId, mensagem);
   }
 
+  _getBookingGuidanceMessage() {
+    return 'Este é um agendamento automático 🤖\nPara evitar erro, responda apenas com o número da opção desejada.';
+  }
+
   async _sendQuickProfessionalPreferencePrompt(client, chatId, estado) {
     const last = estado?.contexto?.quick_last_completed || null;
     const professionalName = last?.last_professional?.name || 'seu profissional anterior';
     return this._send(
       client,
       chatId,
-      `Seu último atendimento foi com ${professionalName}.\n\nVocê prefere o mesmo profissional?\n\n1 - Sim, ${professionalName}\n2 - Tanto faz\n3 - Escolher outro`
+      `${this._getBookingGuidanceMessage()}\n\nSeu último atendimento foi com ${professionalName}.\n\nVocê prefere o mesmo profissional?\n\n1 - Sim, ${professionalName}\n2 - Tanto faz\n3 - Escolher outro`
     );
   }
 
@@ -905,12 +909,11 @@ class MessageHandler {
 
     const prompt = this._getMsg('flow_control.booking_service_prompt', 'Qual serviço você deseja?\n\n1 - Corte\n2 - Barba\n3 - Corte + Barba\n4 - Sobrancelha');
     const services = this._getServicesList();
-    const bookingGuidance = 'Este é um agendamento automático 🤖\nPara evitar erro, responda apenas com o número da opção desejada.';
     const dynamicPrompt = services.length > 0
       ? `Qual serviço você deseja?\n\n${services.map((service, index) => `${index + 1} - ${service.name || service.nome}`).join('\n')}`
       : prompt;
 
-    return this._send(client, chatId, `${bookingGuidance}\n\n${dynamicPrompt}`);
+    return this._send(client, chatId, `${this._getBookingGuidanceMessage()}\n\n${dynamicPrompt}`);
   }
 
   async _finalizeFirstBookingWithMinimalCustomer(client, msg, estado, service, slot) {

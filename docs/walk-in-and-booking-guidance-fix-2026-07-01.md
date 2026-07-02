@@ -60,6 +60,32 @@ Comportamento:
 - qualquer entrada que inicie agendamento pelo caminho central agora recebe o aviso antes da lista de servicos
 - o reenvio interno de `Qual serviço você deseja?` por resposta invalida nao repete o aviso
 
+### Ajuste posterior para quick entry / cliente recorrente
+
+Apos o primeiro rebuild foi observado um gap:
+
+- o caminho de cliente recorrente via `quick entry`
+- resposta `1 - Sim`
+- com ultimo profissional valido
+
+nao passava por `_startBookingFlow(...)`.
+
+Por isso foi feito um ajuste pequeno adicional:
+
+- centralizacao do texto em helper local
+- reaproveito do mesmo aviso em `quick_professional_preference`
+
+Com isso, o aviso agora aparece tambem:
+
+- antes de `Seu último atendimento foi com...`
+- quando o cliente recorrente escolhe iniciar agendamento pelo quick entry
+
+Sem mudar:
+
+- a regra de walk-in
+- a repeticao do aviso em etapas seguintes
+- o reenvio interno da etapa de servico
+
 ## Nova regra de walk-in
 
 Ponto principal:
@@ -126,6 +152,16 @@ Resultado:
 - `42` testes executados
 - `42` passaram
 - `0` falharam
+
+### Bot apos ajuste de quick entry
+
+- `docker compose build bot`
+- `docker compose run --rm bot node --test src/__tests__/messageHandler.quickEntry.test.js src/__tests__/messageHandler.multiBooking.test.js`
+
+Resultado:
+
+- validacoes direcionadas executadas novamente apos o ajuste do quick entry
+- foco no caminho `quick_confirm_service -> quick_professional_preference`
 
 ### API
 
