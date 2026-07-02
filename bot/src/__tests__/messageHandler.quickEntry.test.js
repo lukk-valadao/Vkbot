@@ -110,7 +110,7 @@ test('global cancelar command clears state during quick state', async () => {
   assert.match(sent[0], /Cancelado/);
 });
 
-test('new customer remains in traditional flow (not quick entry)', async () => {
+test('new customer first contact shows simplified initial prompt', async () => {
   const handler = buildHandler();
   const estado = { nome: null, etapa: 'inicio', contexto: {} };
   const sent = [];
@@ -118,8 +118,35 @@ test('new customer remains in traditional flow (not quick entry)', async () => {
   handler._send = async (_client, _to, text) => { sent.push(text); };
 
   await handler._processInternal({ from: 'u2', body: 'oi' }, {});
-  assert.equal(estado.etapa, 'coletar_nome');
-  assert.ok(sent[0] && !sent[0].includes('Vai ser corte hoje?'));
+  assert.equal(estado.etapa, 'inicio_opcoes');
+  assert.match(sent[0], /1️⃣ Agendamento/);
+  assert.match(sent[0], /2️⃣ Menu/);
+  assert.ok(!sent[0].includes('Como posso te chamar'));
+});
+
+test('initial prompt option 1 starts booking flow', async () => {
+  const handler = buildHandler();
+  const estado = { nome: null, etapa: 'inicio_opcoes', contexto: {} };
+  let started = false;
+  handler.carregarEstado = async () => estado;
+  handler._startBookingFlow = async () => { started = true; };
+  handler._send = async () => {};
+
+  await handler._processInternal({ from: 'u2', body: '1' }, {});
+  assert.equal(started, true);
+});
+
+test('initial prompt option 2 opens full main menu', async () => {
+  const handler = buildHandler();
+  const estado = { nome: null, etapa: 'inicio_opcoes', contexto: {} };
+  let menuShown = false;
+  handler.carregarEstado = async () => estado;
+  handler._enviarMenu = async () => { menuShown = true; };
+  handler._send = async () => {};
+
+  await handler._processInternal({ from: 'u2', body: '2' }, {});
+  assert.equal(estado.etapa, 'menu');
+  assert.equal(menuShown, true);
 });
 
 test('registered customer gets quick entry again from menu greeting', async () => {
