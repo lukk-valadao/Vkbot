@@ -10,6 +10,8 @@ private_key*
 secret*
 *.key
 *.pem
+.ssh-vkbot/
+.ssh/
 JWT_SECRET
 DB_PASSWORD
 OPENROUTER_API_KEY
