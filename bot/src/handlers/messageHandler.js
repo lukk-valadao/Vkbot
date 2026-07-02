@@ -370,6 +370,10 @@ class MessageHandler {
       contexto: typeof session.contexto === 'string' ? JSON.parse(session.contexto) : (session.contexto || {})
     };
 
+    if (this.estados[userId].etapa === 'coletar_nome') {
+      this.estados[userId].etapa = 'inicio';
+    }
+
     // Força a coleta do nome se a sessão atual tiver um nome genérico
     if (!isNomeValido(this.estados[userId].nome) && !['inicio', 'coletar_nome'].includes(this.estados[userId].etapa)) {
       this.estados[userId].etapa = 'inicio';
@@ -440,10 +444,23 @@ class MessageHandler {
     return this._send(client, chatId, mensagem);
   }
 
+  async _sendInitialSimplePrompt(client, chatId) {
+    const empresa = this.configs.company?.empresa?.nome || 'Viking\'s Barbearia';
+    return this._send(
+      client,
+      chatId,
+      `Olá! 👋 Eu sou o assistente virtual da ${empresa} 💈\n\nQuer agendar um corte ou atendimento?\n\n1️⃣ Agendamento\n2️⃣ Menu`
+    );
+  }
+
   async _sendQuickEntryPrompt(client, chatId, estado) {
     const nome = estado?.nome || 'cliente';
     const mensagem = `Oi, ${nome}! Vai ser corte hoje?\n\n1 - Sim\n2 - Outro serviço\n3 - Ver menu`;
     return this._send(client, chatId, mensagem);
+  }
+
+  _getBookingGuidanceMessage() {
+    return 'Este é um agendamento automático 🤖\nPara evitar erro, responda apenas com o número da opção desejada.';
   }
 
   async _sendQuickProfessionalPreferencePrompt(client, chatId, estado) {
@@ -452,7 +469,7 @@ class MessageHandler {
     return this._send(
       client,
       chatId,
-      `Seu último atendimento foi com ${professionalName}.\n\nVocê prefere o mesmo profissional?\n\n1 - Sim, ${professionalName}\n2 - Tanto faz\n3 - Escolher outro`
+      `${this._getBookingGuidanceMessage()}\n\nSeu último atendimento foi com ${professionalName}.\n\nVocê prefere o mesmo profissional?\n\n1 - Sim, ${professionalName}\n2 - Tanto faz\n3 - Escolher outro`
     );
   }
 
@@ -896,7 +913,33 @@ class MessageHandler {
       ? `Qual serviço você deseja?\n\n${services.map((service, index) => `${index + 1} - ${service.name || service.nome}`).join('\n')}`
       : prompt;
 
-    return this._send(client, chatId, dynamicPrompt);
+    return this._send(client, chatId, `${this._getBookingGuidanceMessage()}\n\n${dynamicPrompt}`);
+  }
+
+  async _finalizeFirstBookingWithMinimalCustomer(client, msg, estado, service, slot) {
+    const fallbackName = estado.nome || 'Cliente WhatsApp';
+    const derivedWhatsApp = msg.from.includes('@c.us')
+      ? msg.from.split('@')[0].replace(/^55/, '')
+      : null;
+
+    estado.nome = fallbackName;
+
+    await db.saveCustomer({
+      phone_id: msg.from,
+      name: fallbackName,
+      whatsapp: derivedWhatsApp && derivedWhatsApp.length >= 10 ? derivedWhatsApp : null,
+      metadata: derivedWhatsApp && derivedWhatsApp.length >= 10
+        ? { whatsapp_confirmado: derivedWhatsApp }
+        : {}
+    });
+
+    await this.bookingService.createBooking({
+      userId: msg.from,
+      estado,
+      service,
+      slot,
+      bookingFor: estado.contexto.booking?.bookingFor || null
+    });
   }
 
   async _sendBookingDateOptions(client, chatId, estado, service, professionalId = null) {
@@ -1162,21 +1205,19 @@ class MessageHandler {
     }
 
     try {
-      // 👤 VERIFICA SE É O PRIMEIRO AGENDAMENTO (REGISTRO TARDIO)
+      // 👤 VERIFICA SE É O PRIMEIRO AGENDAMENTO
       const customer = await db.getCustomer(msg.from);
-      if (!customer) {
-        estado.fluxo_atual = 'registro_pos_agendamento';
-        estado.passo_atual = 1; // 1: Confirmar Nome, 2: WhatsApp, 3: Senha
-        return this._processPostBookingRegistration(client, msg, estado, '');
+      if (!customer || !this._isValidCustomerName(customer.name)) {
+        await this._finalizeFirstBookingWithMinimalCustomer(client, msg, estado, service, slot);
+      } else {
+        await this.bookingService.createBooking({
+          userId: msg.from,
+          estado,
+          service,
+          slot,
+          bookingFor: booking.bookingFor || null
+        });
       }
-
-      await this.bookingService.createBooking({
-        userId: msg.from,
-        estado,
-        service,
-        slot,
-        bookingFor: booking.bookingFor || null
-      });
 
     } catch (err) {
       console.error('❌ Falha ao processar agendamento final:', err.message);
@@ -2049,6 +2090,25 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
       }
     }
 
+    // 0. ENTRADA INICIAL SIMPLIFICADA (Fase 1)
+    if (estado.etapa === 'inicio') {
+      estado.etapa = 'inicio_opcoes';
+      return this._sendInitialSimplePrompt(client, msg.from);
+    }
+
+    if (estado.etapa === 'inicio_opcoes') {
+      if (num === '1') {
+        return this._startBookingFlow(client, msg.from, estado);
+      }
+
+      if (num === '2' || ['menu', 'voltar', 'principal', 'início', 'inicio'].includes(textoLower)) {
+        estado.etapa = 'menu';
+        return this._enviarMenu(client, msg.from, estado);
+      }
+
+      return this._sendInitialSimplePrompt(client, msg.from);
+    }
+
     // 0. CONVERSACIONAL (Ignorado se em fluxo ativo, exceto saída/cancelar)
     const respConv = this._responderConversacional(texto, estado);
     if (respConv) {
@@ -2145,34 +2205,7 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
       }
     }
 
-    // 2. INÍCIO
-    if (estado.etapa === 'inicio') {
-      estado.etapa = 'coletar_nome';
-
-      const msgNome = this._getMsg('greetings.pedido_nome', `😊 Antes de prosseguirmos, como posso te chamar?`);
-      const isMenuCommand = ['menu', 'voltar', 'principal', 'início', 'inicio'].includes(textoLower);
-
-      if (isMenuCommand) {
-        const menuTexto = (this.configs.menu?.principal || []).map(i => `${i.id}️⃣ ${i.titulo}`).join('\n');
-        let tempRaw = this.configs.messages?.greetings?.menu_principal;
-        if (typeof tempRaw === 'string' && tempRaw.includes('||')) {
-          tempRaw = tempRaw.split('||').map(s => s.trim());
-        }
-        if (Array.isArray(tempRaw)) tempRaw = tempRaw[Math.floor(Math.random() * tempRaw.length)];
-        const templateMenu = tempRaw || 'Aqui vai o menu, *{nome}*!\n\n{menu}\n{dica}';
-        const mensagemMenu = this._render(templateMenu, { ...vars, menu: menuTexto, dica: this.configs.menu?.dica || '' });
-        return this._send(client, msg.from, mensagemMenu + "\n\n" + this._render(msgNome, vars));
-      } else {
-        const template = Array.isArray(this.configs.messages?.greetings?.boas_vindas)
-          ? this.configs.messages.greetings.boas_vindas[Math.floor(Math.random() * this.configs.messages.greetings.boas_vindas.length)]
-          : this.configs.messages?.greetings?.boas_vindas;
-
-        let mensagemInicio = this._render(template, vars);
-        return this._send(client, msg.from, mensagemInicio);
-      }
-    }
-
-    // 3. COLETAR NOME
+    // 2. COLETAR NOME (legado; mantido apenas para sessões antigas)
     if (estado.etapa === 'coletar_nome') {
       let nomeEncontrado = texto.trim();
 

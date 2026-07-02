@@ -175,3 +175,54 @@ test('two sequential bookings keep phone_id and set dependent notes on second bo
   assert.equal(created[1].bookingFor.name, 'Miguel');
   assert.equal(created[1].bookingFor.relation_hint, 'dependente');
 });
+
+test('first booking for new customer creates minimal customer without asking for password', async () => {
+  const handler = buildHandler();
+  const estado = {
+    nome: null,
+    etapa: 'menu',
+    fluxo_atual: 'agendamento',
+    contexto: {
+      booking: {
+        serviceId: 'svc-1',
+        serviceName: 'Corte',
+        professionalId: 'davi',
+        professionalName: 'Davi',
+        date: '2026-06-01',
+        time: '10:00',
+        slot: { start: '10:00', professionalId: 'davi' },
+        bookingFor: null
+      }
+    }
+  };
+  handler._getServicesList = () => [{ id: 'svc-1', name: 'Corte', duration_min: 30, price: 60 }];
+  handler.availabilityService.getAvailableTimes = async () => [{ start: '10:00', professionalId: 'davi', professionalName: 'Davi', date: '2026-06-01' }];
+  const originalGetCustomer = db.getCustomer;
+  const originalSaveCustomer = db.saveCustomer;
+  const originalCreateBooking = handler.bookingService.createBooking;
+  const sent = [];
+  let savedCustomer = null;
+  let createdBooking = null;
+
+  db.getCustomer = async () => null;
+  db.saveCustomer = async (payload) => { savedCustomer = payload; return payload; };
+  handler.bookingService.createBooking = async (payload) => { createdBooking = payload; };
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  try {
+    await handler._processBookingFlow({}, { from: '5511999990000@c.us' }, estado, '1');
+  } finally {
+    db.getCustomer = originalGetCustomer;
+    db.saveCustomer = originalSaveCustomer;
+    handler.bookingService.createBooking = originalCreateBooking;
+  }
+
+  assert.equal(savedCustomer.phone_id, '5511999990000@c.us');
+  assert.equal(savedCustomer.name, 'Cliente WhatsApp');
+  assert.equal(savedCustomer.whatsapp, '11999990000');
+  assert.equal(savedCustomer.password_hash, undefined);
+  assert.equal(createdBooking.userId, '5511999990000@c.us');
+  assert.equal(estado.etapa, 'ask_more_booking');
+  assert.match(sent[0], /Agendamento confirmado/i);
+  assert.equal(/PIN|senha/i.test(sent[0]), false);
+});
