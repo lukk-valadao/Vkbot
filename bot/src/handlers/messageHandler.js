@@ -571,6 +571,18 @@ class MessageHandler {
     return labels[String(status || '').toLowerCase()] || 'Agendado';
   }
 
+  _formatCustomerAreaStatusLabel(status) {
+    const labels = {
+      scheduled: 'agendado',
+      confirmed: 'confirmado',
+      waiting: 'aguardando',
+      calling: 'chamando',
+      in_progress: 'em atendimento',
+    };
+
+    return labels[String(status || '').toLowerCase()] || 'agendado';
+  }
+
   _formatProfessionalAgendaEntries(appointments = []) {
     return appointments.map((appointment, index) => (
       `${index + 1}. ${this._formatDateLabel(appointment.appointment_date)} às ${String(appointment.appointment_time || '').slice(0, 5)}\n` +
@@ -2703,6 +2715,26 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
       return this._send(client, msg.from, 'Digite 0 para voltar ao menu profissional.');
     }
 
+    if (estado.etapa === 'aguardando_area_cliente_simples_submenu') {
+      return this._handleSimpleCustomerAreaSubmenu(client, msg.from, estado, num);
+    }
+
+    if (estado.etapa === 'area_cliente_simples_agendamentos') {
+      if (num === '0') {
+        return this._openSimpleCustomerArea(client, msg.from, estado);
+      }
+
+      return this._send(client, msg.from, 'Digite 0 para voltar.');
+    }
+
+    if (estado.etapa === 'area_cliente_simples_privacidade') {
+      if (num === '0') {
+        return this._openSimpleCustomerArea(client, msg.from, estado);
+      }
+
+      return this._send(client, msg.from, 'Digite 0 para voltar.');
+    }
+
     // 🆕 ÁREA DO CLIENTE
     if (estado.etapa === 'autenticacao_area_cliente') {
       if (texto === '0') {
@@ -3001,8 +3033,7 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
       }
 
       if (intencao.acao === 'area_cliente') {
-        estado.etapa = 'aguardando_area_cliente_submenu';
-        return this._handleCustomerArea(client, msg.from, estado);
+        return this._openSimpleCustomerArea(client, msg.from, estado);
       }
 
       if (Array.isArray(intencao.respostas) && intencao.respostas.length > 0) {
@@ -3138,12 +3169,7 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
       }
 
       if (num === '7' || action === 'area_cliente' || itemMenu?.node === 'area_cliente') {
-        const customer = await db.getCustomer(msg.from);
-        if (!customer || !customer.password_hash) {
-           return this._send(client, msg.from, "❌ A Área do Cliente é exclusiva. Você precisa ter um cadastro e uma *senha*. Siga pelo menu principal para realizar seu primeiro agendamento e nós criaremos seu cadastro no processo, junto com a senha!");
-        }
-        estado.etapa = 'autenticacao_area_cliente';
-        return this._send(client, msg.from, "🔐 *Área Segura*\n\nPara sua segurança, digite a sua *senha* de acesso (ou 0 para cancelar e voltar):");
+        return this._openSimpleCustomerArea(client, msg.from, estado);
       }
 
       // Fallback para itens não mapeados mas existentes no menu
@@ -3245,6 +3271,77 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
       `0 - Voltar para lista\n00 - Menu Inicial`;
     return this._send(client, chatId, msg);
   }
+
+  _openSimpleCustomerArea(client, chatId, estado) {
+    estado.etapa = 'aguardando_area_cliente_simples_submenu';
+
+    const msg = `Área do Cliente 👤\n\n` +
+      `Aqui você pode consultar seus agendamentos ativos vinculados a este WhatsApp.\n\n` +
+      `1 - Meus agendamentos ativos\n` +
+      `2 - Privacidade\n` +
+      `0 - Voltar ao menu`;
+
+    return this._send(client, chatId, msg);
+  }
+
+  _handleSimpleCustomerAreaSubmenu(client, chatId, estado, num) {
+    if (num === '1') {
+      return this._handleCustomerActiveAppointments(client, chatId, estado);
+    }
+
+    if (num === '2') {
+      return this._handleCustomerPrivacy(client, chatId, estado);
+    }
+
+    if (num === '0') {
+      estado.etapa = 'menu';
+      return this._enviarMenu(client, chatId, estado);
+    }
+
+    return this._openSimpleCustomerArea(client, chatId, estado);
+  }
+
+  async _handleCustomerActiveAppointments(client, chatId, estado) {
+    const activeStatuses = new Set(['scheduled', 'confirmed', 'waiting', 'calling', 'in_progress']);
+    const appointments = (await db.getUserActiveAppointments(chatId))
+      .filter((appointment) => activeStatuses.has(String(appointment?.status || '').toLowerCase()));
+    estado.etapa = 'area_cliente_simples_agendamentos';
+
+    if (appointments.length === 0) {
+      return this._send(
+        client,
+        chatId,
+        'Você não possui agendamentos ativos vinculados a este WhatsApp no momento.\n\n0 - Voltar'
+      );
+    }
+
+    const list = appointments.map((appointment, index) => (
+      `${index + 1}. ${appointment.service_name || 'Serviço'}\n` +
+      `Profissional: ${appointment.professional_name || 'A definir'}\n` +
+      `Data: ${this._formatDateLabel(appointment.appointment_date)}\n` +
+      `Hora: ${String(appointment.appointment_time || '').slice(0, 5)}\n` +
+      `Status: ${this._formatCustomerAreaStatusLabel(appointment.status)}`
+    )).join('\n\n');
+
+    return this._send(
+      client,
+      chatId,
+      `Seus agendamentos ativos:\n\n${list}\n\n0 - Voltar`
+    );
+  }
+
+  _handleCustomerPrivacy(client, chatId, estado) {
+    estado.etapa = 'area_cliente_simples_privacidade';
+
+    const msg = `Privacidade:\n\n` +
+      `Usamos seu número de WhatsApp apenas para identificar seus atendimentos, facilitar agendamentos e manter o histórico básico da conversa com a barbearia.\n\n` +
+      `Não pedimos senha por aqui.\n\n` +
+      `Se quiser corrigir ou remover alguma informação, fale com nossa equipe.\n\n` +
+      `0 - Voltar`;
+
+    return this._send(client, chatId, msg);
+  }
+
   _handleCustomerArea(client, chatId, estado) {
     const msg = `👤 *Área do Cliente*\n\n` +
       `1️⃣ Meus Dados\n` +

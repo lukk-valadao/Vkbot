@@ -634,7 +634,7 @@ class DatabaseService {
             const query = `
                 SELECT * FROM appointments 
                 WHERE phone_id = $1 
-                  AND status IN ('scheduled', 'confirmed') 
+                  AND status IN ('scheduled', 'confirmed', 'waiting', 'calling', 'in_progress') 
                   AND appointment_date >= CURRENT_DATE 
                 ORDER BY appointment_date ASC, appointment_time ASC
             `;
