@@ -19,6 +19,10 @@ function buildHandler() {
   return handler;
 }
 
+function cloneSession(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
 test('carregarEstado puts registered customer in quick_confirm_service when no session', async () => {
   const handler = buildHandler();
   const originalGetSession = db.getSession;
@@ -30,6 +34,41 @@ test('carregarEstado puts registered customer in quick_confirm_service when no s
     const estado = await handler.carregarEstado('5511999990000@c.us');
     assert.equal(estado.etapa, 'quick_confirm_service');
     assert.equal(estado.nome, 'Oslo');
+  } finally {
+    db.getSession = originalGetSession;
+    db.getCustomer = originalGetCustomer;
+  }
+});
+
+test('carregarEstado preserves inicio_opcoes without valid name', async () => {
+  const handler = buildHandler();
+  const sessions = new Map();
+  const originalGetSession = db.getSession;
+  const originalGetCustomer = db.getCustomer;
+
+  sessions.set('new-user@c.us', {
+    phone_id: 'new-user@c.us',
+    nome: null,
+    etapa: 'inicio_opcoes',
+    fluxo_atual: null,
+    passo_atual: 0,
+    contexto: {},
+    aguardando_validacao: null,
+    contador_fallback: 0,
+    servico_selecionado: null,
+    protocolo_atual: null,
+  });
+
+  db.getSession = async (phoneId) => {
+    const session = sessions.get(phoneId);
+    return session ? cloneSession(session) : null;
+  };
+  db.getCustomer = async () => null;
+
+  try {
+    const estado = await handler.carregarEstado('new-user@c.us');
+    assert.equal(estado.etapa, 'inicio_opcoes');
+    assert.equal(estado.nome, null);
   } finally {
     db.getSession = originalGetSession;
     db.getCustomer = originalGetCustomer;
@@ -183,6 +222,129 @@ test('initial prompt option 2 opens full main menu', async () => {
   assert.equal(menuShown, true);
 });
 
+test('initial prompt text menu opens full main menu', async () => {
+  const handler = buildHandler();
+  const estado = { nome: null, etapa: 'inicio_opcoes', contexto: {} };
+  let menuShown = false;
+  handler.carregarEstado = async () => estado;
+  handler._enviarMenu = async () => { menuShown = true; };
+  handler._send = async () => {};
+
+  await handler._processInternal({ from: 'u2', body: 'menu' }, {});
+  assert.equal(estado.etapa, 'menu');
+  assert.equal(menuShown, true);
+});
+
+test('initial prompt service text starts booking for that service without looping', async () => {
+  const handler = buildHandler();
+  const estado = { nome: null, etapa: 'inicio_opcoes', contexto: {} };
+  let selectedService = null;
+  handler.carregarEstado = async () => estado;
+  handler._getServicesList = () => [
+    { id: 'svc-1', name: 'Tapa total' },
+      { id: 'svc-2', name: 'Barba' },
+      { id: 'svc-3', name: 'Corte' },
+    ];
+  handler._startBookingFlow = async (_client, _chatId, nextEstado, options = {}) => {
+    selectedService = options.preselectedService;
+    nextEstado.fluxo_atual = 'agendamento';
+    nextEstado.etapa = 'menu';
+  };
+  handler._send = async () => {};
+
+  await handler._processInternal({ from: 'u2', body: 'corte' }, {});
+  assert.equal(estado.etapa, 'menu');
+  assert.equal(estado.fluxo_atual, 'agendamento');
+  assert.equal(selectedService?.name, 'Corte');
+});
+
+test('initial prompt booking intent text starts booking flow', async () => {
+  const handler = buildHandler();
+  const estado = { nome: null, etapa: 'inicio_opcoes', contexto: {} };
+  let started = false;
+  handler.carregarEstado = async () => estado;
+  handler._startBookingFlow = async () => {
+    started = true;
+    estado.fluxo_atual = 'agendamento';
+  };
+  handler._send = async () => {};
+
+  await handler._processInternal({ from: 'u2', body: 'quero agendar' }, {});
+  assert.equal(started, true);
+  assert.equal(estado.fluxo_atual, 'agendamento');
+});
+
+test('initial prompt invalid text shows clear options without repeating original greeting', async () => {
+  const handler = buildHandler();
+  const estado = { nome: null, etapa: 'inicio_opcoes', contexto: {} };
+  const sent = [];
+  handler.carregarEstado = async () => estado;
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  await handler._processInternal({ from: 'u2', body: 'texto invalido' }, {});
+  assert.equal(estado.etapa, 'inicio_opcoes');
+  assert.match(sent[0], /1️⃣ Agendamento/);
+  assert.match(sent[0], /2️⃣ Menu/);
+  assert.match(sent[0], /digitar o nome do serviço/i);
+  assert.equal(sent[0].includes('Eu sou o assistente virtual'), false);
+});
+
+test('new customer keeps persisted inicio_opcoes between independent messages', async () => {
+  const sessions = new Map();
+  const originalGetSession = db.getSession;
+  const originalSaveSession = db.saveSession;
+  const originalGetCustomer = db.getCustomer;
+
+  db.getSession = async (phoneId) => {
+    const session = sessions.get(phoneId);
+    return session ? cloneSession(session) : null;
+  };
+  db.saveSession = async (phoneId, estado) => {
+    sessions.set(phoneId, {
+      phone_id: phoneId,
+      nome: estado.nome,
+      etapa: estado.etapa,
+      fluxo_atual: estado.fluxo_atual,
+      passo_atual: estado.passo_atual,
+      contexto: cloneSession(estado.contexto || {}),
+      aguardando_validacao: estado.aguardando_validacao,
+      contador_fallback: estado.contador_fallback,
+      servico_selecionado: estado.servico_selecionado,
+      protocolo_atual: estado.protocolo_atual,
+    });
+  };
+  db.getCustomer = async () => null;
+
+  try {
+    const firstHandler = buildHandler();
+    const firstSent = [];
+    firstHandler._send = async (_client, _to, text) => { firstSent.push(text); };
+
+    await firstHandler._processInternal({ from: 'persisted-user@c.us', body: 'Boa noite' }, {});
+    await firstHandler.salvarEstado('persisted-user@c.us');
+
+    assert.equal(sessions.get('persisted-user@c.us')?.etapa, 'inicio_opcoes');
+    assert.match(firstSent[0], /1️⃣ Agendamento/);
+
+    const secondHandler = buildHandler();
+    secondHandler.bookingService.canUserCreateBooking = async () => ({ allowed: true, activeBookings: 0 });
+    secondHandler._getServicesList = () => [{ id: 'svc-1', name: 'Corte' }, { id: 'svc-2', name: 'Barba' }];
+    const secondSent = [];
+    secondHandler._send = async (_client, _to, text) => { secondSent.push(text); };
+
+    await secondHandler._processInternal({ from: 'persisted-user@c.us', body: '1' }, {});
+
+    assert.equal(secondHandler.getEstado('persisted-user@c.us').etapa, 'menu');
+    assert.equal(secondHandler.getEstado('persisted-user@c.us').fluxo_atual, 'agendamento');
+    assert.match(secondSent[0], /Qual serviço você deseja\?/i);
+    assert.equal(/Quer agendar um corte ou atendimento/i.test(secondSent[0]), false);
+  } finally {
+    db.getSession = originalGetSession;
+    db.saveSession = originalSaveSession;
+    db.getCustomer = originalGetCustomer;
+  }
+});
+
 test('menu option 1 starts booking flow with a single guidance message', async () => {
   const handler = buildHandler();
   const estado = { nome: null, etapa: 'menu', fluxo_atual: null, contexto: {} };
@@ -247,6 +409,52 @@ test('registered customer gets quick entry again from menu greeting', async () =
   assert.equal(estado.etapa, 'quick_confirm_service');
   assert.match(sent[0], /Vai ser corte hoje\?/);
   assert.equal(sent.includes('MENU'), false);
+});
+
+test('_getServiceByInput ignores non-service text and matches services with name field', () => {
+  const handler = buildHandler();
+  handler.configs.services = {
+    lista: [
+      { id: 'svc-1', name: 'Tapa total', ativo: true },
+      { id: 'svc-2', name: 'Barba', ativo: true },
+      { id: 'svc-3', name: 'Corte', ativo: true },
+    ]
+  };
+
+  assert.equal(handler._getServiceByInput('oi'), null);
+  assert.equal(handler._getServiceByInput('menu'), null);
+  assert.equal(handler._getServiceByInput('barba')?.name, 'Barba');
+  assert.equal(handler._getServiceByInput('corte')?.name, 'Corte');
+});
+
+test('booking flow textual service selection does not default to first service', async () => {
+  const handler = buildHandler();
+  const estado = {
+    nome: null,
+    etapa: 'menu',
+    fluxo_atual: 'agendamento',
+    contexto: {
+      booking: {
+        serviceId: null,
+      }
+    }
+  };
+  let selectedService = null;
+  handler.configs.services = {
+    lista: [
+      { id: 'svc-1', name: 'Tapa total', duration_min: 60, ativo: true },
+      { id: 'svc-2', name: 'Barba', duration_min: 30, ativo: true },
+      { id: 'svc-3', name: 'Corte', duration_min: 30, ativo: true },
+    ]
+  };
+  handler._sendBookingDateOptions = async (_client, _chatId, _estado, service) => {
+    selectedService = service;
+  };
+  handler._send = async () => {};
+
+  await handler._processBookingFlow({}, { from: 'u1' }, estado, 'barba');
+  assert.equal(selectedService?.name, 'Barba');
+  assert.equal(estado.contexto.booking.serviceId, 'svc-2');
 });
 
 test('tanto faz hides professional name in time options and specific keeps it', async () => {

@@ -374,12 +374,33 @@ class MessageHandler {
       this.estados[userId].etapa = 'inicio';
     }
 
-    // Força a coleta do nome se a sessão atual tiver um nome genérico
-    if (!isNomeValido(this.estados[userId].nome) && !['inicio', 'coletar_nome'].includes(this.estados[userId].etapa)) {
+    // Força o reinício apenas quando a etapa salva realmente depende de um nome válido.
+    if (!isNomeValido(this.estados[userId].nome) && !this._canResumeWithoutValidName(this.estados[userId])) {
       this.estados[userId].etapa = 'inicio';
     }
 
     return this.estados[userId];
+  }
+
+  _canResumeWithoutValidName(estado = {}) {
+    if (estado.fluxo_atual) return true;
+
+    const stagesAllowedWithoutName = new Set([
+      'inicio',
+      'inicio_opcoes',
+      'coletar_nome',
+      'menu',
+      'detalhes_servicos',
+      'aguardando_estilo_galeria',
+      'aguardando_vendas_submenu',
+      'aguardando_recado',
+      'aguardando_confirmacao_recado',
+      'autenticacao_area_profissional',
+      'aguardando_area_profissional_submenu',
+      'aguardando_area_profissional_retorno',
+    ]);
+
+    return stagesAllowedWithoutName.has(estado.etapa) || estado.etapa?.startsWith('pos_');
   }
 
   _isValidCustomerName(nome) {
@@ -724,6 +745,10 @@ class MessageHandler {
     return this._send(client, chatId, msg);
   }
 
+  _getServiceDisplayName(service) {
+    return service?.name || service?.nome || service?.title || '';
+  }
+
   _getServiceByInput(texto) {
     const services = this._getServicesList();
     const normalized = this._normalizar(texto);
@@ -733,11 +758,43 @@ class MessageHandler {
       return services[Number(num) - 1];
     }
 
-    return services.find(service =>
-      normalized === this._normalizar(service.nome) ||
-      normalized.includes(this._normalizar(service.nome)) ||
-      normalized === this._normalizar(service.id)
-    );
+    if (!normalized) return null;
+
+    const exactMatch = services.find((service) => {
+      const serviceName = this._normalizar(this._getServiceDisplayName(service));
+      if (!serviceName) return false;
+      return normalized === serviceName || normalized === this._normalizar(service.id);
+    });
+
+    if (exactMatch) return exactMatch;
+
+    if (normalized.length < 2) return null;
+
+    return services.find((service) => {
+      const serviceName = this._normalizar(this._getServiceDisplayName(service));
+      if (!serviceName) return false;
+      return normalized.includes(serviceName) || serviceName.includes(normalized);
+    }) || null;
+  }
+
+  _looksLikeBookingIntent(texto) {
+    const normalized = this._normalizar(texto);
+    if (!normalized) return false;
+
+    const bookingKeywords = [
+      'agendar',
+      'agendamento',
+      'marcar',
+      'marcar horário',
+      'marcar horario',
+      'horário',
+      'horario',
+      'horarios',
+      'quero agendar',
+      'quero marcar',
+    ];
+
+    return bookingKeywords.some((keyword) => normalized.includes(this._normalizar(keyword)));
   }
 
   _getProfessionalByInput(texto, staffList = null) {
@@ -880,7 +937,8 @@ class MessageHandler {
     };
   }
 
-  async _startBookingFlow(client, chatId, estado) {
+  async _startBookingFlow(client, chatId, estado, options = {}) {
+    const { preselectedService = null } = options;
     const rules = this.configs.company?.booking_rules || {};
     const limitCheck = await this.bookingService.canUserCreateBooking(chatId);
 
@@ -918,6 +976,10 @@ class MessageHandler {
       timeOptions: [],
       timePage: 0,
     };
+
+    if (preselectedService?.id) {
+      return this._startBookingForService(client, chatId, estado, preselectedService);
+    }
 
     const prompt = this._getMsg('flow_control.booking_service_prompt', 'Qual serviço você deseja?\n\n1 - Corte\n2 - Barba\n3 - Corte + Barba\n4 - Sobrancelha');
     const services = this._getServicesList();
@@ -2118,7 +2180,20 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
         return this._enviarMenu(client, msg.from, estado);
       }
 
-      return this._sendInitialSimplePrompt(client, msg.from);
+      const service = this._getServiceByInput(texto);
+      if (service) {
+        return this._startBookingFlow(client, msg.from, estado, { preselectedService: service });
+      }
+
+      if (this._looksLikeBookingIntent(texto)) {
+        return this._startBookingFlow(client, msg.from, estado);
+      }
+
+      return this._send(
+        client,
+        msg.from,
+        'Posso te ajudar de duas formas:\n\n1️⃣ Agendamento\n2️⃣ Menu\n\nSe preferir, você também pode digitar o nome do serviço, como *Corte* ou *Barba*.'
+      );
     }
 
     // 0. CONVERSACIONAL (Ignorado se em fluxo ativo, exceto saída/cancelar)
