@@ -45,6 +45,7 @@ export default function Appointments() {
   const [isDiscountModalOpen, setIsDiscountModalOpen] = useState(false);
   const [discountForm, setDiscountForm] = useState({ description: '', value: '' });
   const [applyingDiscount, setApplyingDiscount] = useState(false);
+  const [discountError, setDiscountError] = useState('');
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
   const [receiptPreview, setReceiptPreview] = useState(null);
   const [receiptLoading, setReceiptLoading] = useState(false);
@@ -273,9 +274,18 @@ export default function Appointments() {
 
   const handleApplyDiscount = async (e) => {
     e.preventDefault();
-    if (!discountForm.description || !discountForm.value) return;
+    if (!discountForm.description || !discountForm.value) {
+      setDiscountError('Preencha a descrição e o valor do desconto.');
+      return;
+    }
+
+    if (!selectedApp?.id) {
+      setDiscountError('Não foi possível identificar o atendimento para aplicar o desconto.');
+      return;
+    }
     
     setApplyingDiscount(true);
+    setDiscountError('');
     try {
       const res = await fetchWithAuth(`${API_URL}/api/appointments/${selectedApp.id}/items`, {
         method: 'POST',
@@ -285,14 +295,24 @@ export default function Appointments() {
           price: -Math.abs(parseFloat(discountForm.value)) 
         })
       });
-      if (res.ok) {
-        const updatedApp = await res.json();
-        setAppointments(prev => prev.map(a => a.id === updatedApp.id ? updatedApp : a));
-        setIsDiscountModalOpen(false);
-        setDiscountForm({ description: '', value: '' });
+
+      const responseData = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (responseData?.code === 'INVALID_BODY') {
+          setDiscountError('A API atual ainda não aceita desconto como item negativo. O clique foi recebido, mas a operação foi bloqueada pela validação.');
+        } else {
+          setDiscountError(responseData?.error || 'Não foi possível aplicar o desconto neste atendimento.');
+        }
+        return;
       }
+
+      setAppointments(prev => prev.map(a => a.id === responseData.id ? responseData : a));
+      setIsDiscountModalOpen(false);
+      setDiscountForm({ description: '', value: '' });
+      setDiscountError('');
     } catch (e) {
       console.error(e);
+      setDiscountError('Erro de conexão ao aplicar desconto. Tente novamente.');
     } finally {
       setApplyingDiscount(false);
     }
@@ -937,7 +957,7 @@ export default function Appointments() {
                                  <h4 className="text-xs font-bold text-emerald-400 uppercase tracking-widest">Ticket / Adicionais</h4>
                                     <div className="flex gap-2">
                                        <button
-                                         onClick={(e) => { e.stopPropagation(); setSelectedApp(app); setIsDiscountModalOpen(true); }}
+                                         onClick={(e) => { e.stopPropagation(); setSelectedApp(app); setDiscountError(''); setIsDiscountModalOpen(true); }}
                                          className="p-1.5 bg-orange-500/20 text-orange-400 rounded-lg hover:bg-orange-500/30 transition-all flex items-center gap-1.5 text-[10px] font-bold border border-orange-500/20"
                                        >
                                           <XCircle className="w-3.5 h-3.5" /> Desconto
@@ -1540,10 +1560,16 @@ export default function Appointments() {
                     />
                  </div>
 
+                 {discountError && (
+                    <div className="rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+                      {discountError}
+                    </div>
+                 )}
+
                  <div className="flex gap-3 pt-4">
                     <button
                       type="button"
-                      onClick={() => setIsDiscountModalOpen(false)}
+                      onClick={() => { setIsDiscountModalOpen(false); setDiscountError(''); }}
                       className="flex-1 px-6 py-3 bg-white/5 text-white rounded-xl font-bold border border-white/5 hover:bg-white/10 transition-all"
                     >
                       Cancelar
