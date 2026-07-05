@@ -75,6 +75,41 @@ test('carregarEstado preserves inicio_opcoes without valid name', async () => {
   }
 });
 
+test('carregarEstado preserves ask_more_booking without valid name', async () => {
+  const handler = buildHandler();
+  const sessions = new Map();
+  const originalGetSession = db.getSession;
+  const originalGetCustomer = db.getCustomer;
+
+  sessions.set('new-user@c.us', {
+    phone_id: 'new-user@c.us',
+    nome: 'Cliente WhatsApp',
+    etapa: 'ask_more_booking',
+    fluxo_atual: null,
+    passo_atual: 0,
+    contexto: {},
+    aguardando_validacao: null,
+    contador_fallback: 0,
+    servico_selecionado: null,
+    protocolo_atual: null,
+  });
+
+  db.getSession = async (phoneId) => {
+    const session = sessions.get(phoneId);
+    return session ? cloneSession(session) : null;
+  };
+  db.getCustomer = async () => null;
+
+  try {
+    const estado = await handler.carregarEstado('new-user@c.us');
+    assert.equal(estado.etapa, 'ask_more_booking');
+    assert.equal(estado.nome, 'Cliente WhatsApp');
+  } finally {
+    db.getSession = originalGetSession;
+    db.getCustomer = originalGetCustomer;
+  }
+});
+
 test('quick entry sends prompt for registered customer', async () => {
   const handler = buildHandler();
   const sent = [];
@@ -358,6 +393,130 @@ test('post-booking option 2 finishes without restarting the initial prompt', asy
   assert.match(sent[0], /Seu horário está confirmado/i);
   assert.match(sent[0], /digite menu/i);
   assert.equal(/Quer agendar um corte ou atendimento/i.test(sent[0]), false);
+});
+
+test('persisted ask_more_booking option 2 finishes without restarting the initial prompt', async () => {
+  const sessions = new Map();
+  const originalGetSession = db.getSession;
+  const originalSaveSession = db.saveSession;
+  const originalGetCustomer = db.getCustomer;
+
+  sessions.set('persisted-booking@c.us', {
+    phone_id: 'persisted-booking@c.us',
+    nome: 'Cliente WhatsApp',
+    etapa: 'ask_more_booking',
+    fluxo_atual: null,
+    passo_atual: 0,
+    contexto: {},
+    aguardando_validacao: null,
+    contador_fallback: 0,
+    servico_selecionado: null,
+    protocolo_atual: null,
+  });
+
+  db.getSession = async (phoneId) => {
+    const session = sessions.get(phoneId);
+    return session ? cloneSession(session) : null;
+  };
+  db.saveSession = async (phoneId, estado) => {
+    sessions.set(phoneId, {
+      phone_id: phoneId,
+      nome: estado.nome,
+      etapa: estado.etapa,
+      fluxo_atual: estado.fluxo_atual,
+      passo_atual: estado.passo_atual,
+      contexto: cloneSession(estado.contexto || {}),
+      aguardando_validacao: estado.aguardando_validacao,
+      contador_fallback: estado.contador_fallback,
+      servico_selecionado: estado.servico_selecionado,
+      protocolo_atual: estado.protocolo_atual,
+    });
+  };
+  db.getCustomer = async () => null;
+
+  try {
+    const handler = buildHandler();
+    const sent = [];
+    handler._send = async (_client, _to, text) => { sent.push(text); };
+
+    await handler._processInternal({ from: 'persisted-booking@c.us', body: '2' }, {});
+    await handler.salvarEstado('persisted-booking@c.us');
+
+    assert.equal(handler.getEstado('persisted-booking@c.us').etapa, 'pos_agendamento_finalizado');
+    assert.equal(sessions.get('persisted-booking@c.us')?.etapa, 'pos_agendamento_finalizado');
+    assert.match(sent[0], /Seu horário está confirmado/i);
+    assert.match(sent[0], /digite menu/i);
+    assert.equal(/Quer agendar um corte ou atendimento/i.test(sent[0]), false);
+  } finally {
+    db.getSession = originalGetSession;
+    db.saveSession = originalSaveSession;
+    db.getCustomer = originalGetCustomer;
+  }
+});
+
+test('persisted ask_more_booking option 1 keeps child name step without valid name', async () => {
+  const sessions = new Map();
+  const originalGetSession = db.getSession;
+  const originalSaveSession = db.saveSession;
+  const originalGetCustomer = db.getCustomer;
+
+  sessions.set('persisted-child@c.us', {
+    phone_id: 'persisted-child@c.us',
+    nome: 'Cliente WhatsApp',
+    etapa: 'ask_more_booking',
+    fluxo_atual: null,
+    passo_atual: 0,
+    contexto: {},
+    aguardando_validacao: null,
+    contador_fallback: 0,
+    servico_selecionado: null,
+    protocolo_atual: null,
+  });
+
+  db.getSession = async (phoneId) => {
+    const session = sessions.get(phoneId);
+    return session ? cloneSession(session) : null;
+  };
+  db.saveSession = async (phoneId, estado) => {
+    sessions.set(phoneId, {
+      phone_id: phoneId,
+      nome: estado.nome,
+      etapa: estado.etapa,
+      fluxo_atual: estado.fluxo_atual,
+      passo_atual: estado.passo_atual,
+      contexto: cloneSession(estado.contexto || {}),
+      aguardando_validacao: estado.aguardando_validacao,
+      contador_fallback: estado.contador_fallback,
+      servico_selecionado: estado.servico_selecionado,
+      protocolo_atual: estado.protocolo_atual,
+    });
+  };
+  db.getCustomer = async () => null;
+
+  try {
+    const firstHandler = buildHandler();
+    firstHandler._send = async () => {};
+
+    await firstHandler._processInternal({ from: 'persisted-child@c.us', body: '1' }, {});
+    await firstHandler.salvarEstado('persisted-child@c.us');
+
+    assert.equal(sessions.get('persisted-child@c.us')?.etapa, 'child_name_input');
+
+    const secondHandler = buildHandler();
+    let started = false;
+    secondHandler._startBookingFlow = async () => { started = true; };
+    secondHandler._send = async () => {};
+
+    await secondHandler._processInternal({ from: 'persisted-child@c.us', body: 'meu filho miguel' }, {});
+
+    assert.equal(started, true);
+    assert.equal(secondHandler.getEstado('persisted-child@c.us').etapa, 'booking_for_someone_else');
+    assert.equal(secondHandler.getEstado('persisted-child@c.us').contexto.pending_booking_for.name, 'Miguel');
+  } finally {
+    db.getSession = originalGetSession;
+    db.saveSession = originalSaveSession;
+    db.getCustomer = originalGetCustomer;
+  }
 });
 
 test('menu option 1 starts booking flow with a single guidance message', async () => {

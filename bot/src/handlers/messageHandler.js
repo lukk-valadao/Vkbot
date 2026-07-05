@@ -390,6 +390,8 @@ class MessageHandler {
       'inicio_opcoes',
       'coletar_nome',
       'menu',
+      'ask_more_booking',
+      'child_name_input',
       'detalhes_servicos',
       'aguardando_estilo_galeria',
       'aguardando_vendas_submenu',
