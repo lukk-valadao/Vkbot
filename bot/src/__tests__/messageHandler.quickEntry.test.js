@@ -110,6 +110,15 @@ test('carregarEstado preserves ask_more_booking without valid name', async () =>
   }
 });
 
+test('_getDisplayName uses friendly fallback for unnamed and legacy placeholder customers', () => {
+  const handler = buildHandler();
+
+  assert.equal(handler._getDisplayName(null), 'Parceiro/a');
+  assert.equal(handler._getDisplayName('Cliente WhatsApp'), 'Parceiro/a');
+  assert.equal(handler._getDisplayName('Parceiro/a'), 'Parceiro/a');
+  assert.equal(handler._getDisplayName('Oslo'), 'Oslo');
+});
+
 test('quick entry sends prompt for registered customer', async () => {
   const handler = buildHandler();
   const sent = [];
@@ -517,6 +526,18 @@ test('persisted ask_more_booking option 1 keeps child name step without valid na
     db.saveSession = originalSaveSession;
     db.getCustomer = originalGetCustomer;
   }
+});
+
+test('menu uses friendly fallback name for legacy placeholder customer', async () => {
+  const handler = buildHandler();
+  const estado = { nome: 'Cliente WhatsApp', etapa: 'menu', fluxo_atual: null, contexto: {} };
+  const sent = [];
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  await handler._enviarMenu({}, 'u2', estado);
+
+  assert.match(sent[0], /Parceiro\/a/);
+  assert.equal(sent[0].includes('Cliente WhatsApp'), false);
 });
 
 test('menu option 1 starts booking flow with a single guidance message', async () => {

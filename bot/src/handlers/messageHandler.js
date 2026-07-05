@@ -56,6 +56,13 @@ class MessageHandler {
       'orcamento', 'orçamento', 'contratar', 'contratacao', 'proposta', 'plano',
       'preco', 'preço', 'valor', 'investimento', 'quanto', 'como', 'quando', 'ajuda', 'help'
     ]);
+
+    this._placeholderCustomerNames = new Set([
+      'cliente whatsapp',
+      'clientewhatsapp',
+      'parceiro a',
+      'parceiroa',
+    ]);
   }
 
   async _ensureReportsDir() { try { await fs.ensureDir(this.REPORTS_DIR); } catch { } }
@@ -80,6 +87,31 @@ class MessageHandler {
     });
   }
 
+  _getFriendlyFallbackName() {
+    return 'Parceiro/a';
+  }
+
+  _isPlaceholderCustomerName(nome) {
+    if (!nome) return false;
+
+    const raw = String(nome).trim();
+    if (!raw) return false;
+
+    const normalized = this._normalizar(raw);
+    const compact = raw
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z]/g, '');
+
+    return this._placeholderCustomerNames.has(normalized) || this._placeholderCustomerNames.has(compact);
+  }
+
+  _getDisplayName(nome, fallback = this._getFriendlyFallbackName()) {
+    if (!nome || this._isPlaceholderCustomerName(nome)) return fallback;
+    return String(nome).trim();
+  }
+
   _getBaseVars(estado = {}) {
     const emp = this.configs.company?.empresa || {};
     const bot = this.configs.company?.bot || {};
@@ -93,7 +125,7 @@ class MessageHandler {
     }
 
     const vars = {
-      nome: estado.nome || 'amigo(a)',
+      nome: this._getDisplayName(estado.nome),
       genero_sugerido: genero,
       empresa: emp.nome || 'Nossa Empresa',
       segmento: emp.segmento || 'tecnologia',
@@ -409,6 +441,7 @@ class MessageHandler {
     if (!nome) return false;
     const clean = String(nome).split(' ')[0].replace(/[^a-zA-ZÀ-ÿ\s]/g, '').trim();
     const norm = this._normalizar(clean);
+    if (this._isPlaceholderCustomerName(nome) || this._isPlaceholderCustomerName(clean)) return false;
     if (clean.length < 2 || norm === 'null' || norm.includes('amig') || norm.includes('colega') || norm === 'cliente') return false;
     if (this._nomesInvalidos.has(norm)) return false;
     return true;
@@ -477,7 +510,7 @@ class MessageHandler {
   }
 
   async _sendQuickEntryPrompt(client, chatId, estado) {
-    const nome = estado?.nome || 'cliente';
+    const nome = this._getDisplayName(estado?.nome);
     const mensagem = `Oi, ${nome}! Vai ser corte hoje?\n\n1 - Sim\n2 - Outro serviço\n3 - Ver menu`;
     return this._send(client, chatId, mensagem);
   }
@@ -993,7 +1026,7 @@ class MessageHandler {
   }
 
   async _finalizeFirstBookingWithMinimalCustomer(client, msg, estado, service, slot) {
-    const fallbackName = estado.nome || 'Cliente WhatsApp';
+    const fallbackName = this._getDisplayName(estado.nome);
     const derivedWhatsApp = msg.from.includes('@c.us')
       ? msg.from.split('@')[0].replace(/^55/, '')
       : null;
@@ -1329,12 +1362,13 @@ class MessageHandler {
     }
 
     if (estado.passo_atual === 0) {
-      if (!estado.nome || estado.nome.includes('Amigo')) {
+      if (!estado.nome || estado.nome.includes('Amigo') || this._isPlaceholderCustomerName(estado.nome)) {
         estado.passo_atual = 1;
         return this._send(client, msg.from, 'Vejo que você ainda não tem cadastro por aqui! 💈\n\nVamos fazer rapidinho para você ter acesso à nossa área do cliente no futuro. Qual o seu nome completo?');
       } else {
+        const displayName = this._getDisplayName(estado.nome);
         estado.passo_atual = 2;
-        return this._send(client, msg.from, `Fala, ${estado.nome}! Pra gente concluir seu cadastro, escolha uma *senha* de acesso para sua futura área do cliente:`);
+        return this._send(client, msg.from, `Fala, ${displayName}! Pra gente concluir seu cadastro, escolha uma *senha* de acesso para sua futura área do cliente:`);
       }
     }
 
@@ -1933,7 +1967,7 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
 
         if (voucher && !voucher.usada) {
           const dias = voucher.dias || 365;
-          const clientName = estado.nome || 'cliente';
+          const clientName = this._getDisplayName(estado.nome);
           const generatorPath = '/app/keygen/generate.js';
 
           return new Promise((resolve) => {
@@ -1955,7 +1989,7 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
               const licensePath = '/app/license.jwt';
               if (fs.existsSync(licensePath)) {
                 // 1. Enviar mensagem de sucesso primeiro
-                const textoSucesso = `✅ *Licença Ativada com Sucesso!* 🚀\n\nOlá, *${estado.nome || 'cliente'}*!\nAqui está o seu arquivo de licença para *${dias} dias*.\n\n📂 *Instruções:* Salve este arquivo na pasta *bot* do seu programa.\n\nObrigado pela confiança! 💙`;
+                const textoSucesso = `✅ *Licença Ativada com Sucesso!* 🚀\n\nOlá, *${this._getDisplayName(estado.nome)}*!\nAqui está o seu arquivo de licença para *${dias} dias*.\n\n📂 *Instruções:* Salve este arquivo na pasta *bot* do seu programa.\n\nObrigado pela confiança! 💙`;
                 await this._send(client, msg.from, textoSucesso);
 
                 // 2. Enviar arquivo com nome e tipo forçados para evitar ".txt"
@@ -2024,7 +2058,7 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
   }
 
   async handleFallback(client, msg, estado) {
-    const nome = estado.nome || 'amigo(a)';
+    const nome = this._getDisplayName(estado.nome);
     const entradas = ['menu', 'voltar', '1', '2', '3', '4', '5', '6', 'sim', 'não', 'ok', 'beleza', 'entendi'];
     if (entradas.some(e => msg.body.toLowerCase().includes(e))) estado.contador_fallback = 0;
     estado.contador_fallback = (estado.contador_fallback || 0) + 1;
@@ -2040,7 +2074,7 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
     });
     const menuTexto = (this.configs.menu?.principal || []).map(i => `${i.id}️⃣ ${i.titulo}`).join('\n');
     const template = estado.contador_fallback >= 2 ? fallbacks.nivel2 : fallbacks.nivel1;
-    const resposta = this._render(template, { nome: estado.nome || 'amigo', menu: menuTexto });
+    const resposta = this._render(template, { nome, menu: menuTexto });
     return this._send(client, msg.from, resposta);
   }
 
@@ -3233,7 +3267,7 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
             motivo: 'Opção 6 do Menu'
           });
 
-          const msgDisponivel = atendimento.msg_disponivel || `Entendido, ${estado.nome || 'amigo'}! Já avisei meus especialistas humanos. 👨‍💻\n\nEm breve alguém entrará em contato com você por aqui. Fique de olho!\n\n*(Ticket de atendimento gerado com sucesso)*`;
+          const msgDisponivel = atendimento.msg_disponivel || `Entendido, ${this._getDisplayName(estado.nome)}! Já avisei meus especialistas humanos. 👨‍💻\n\nEm breve alguém entrará em contato com você por aqui. Fique de olho!\n\n*(Ticket de atendimento gerado com sucesso)*`;
           return this._send(client, msg.from, this._render(msgDisponivel, vars));
         } else {
           const msgIndisponivel = atendimento.msg_indisponivel || `Olá! No momento nossa equipe de atendimento humano está em pausa. ☕\n\nMas não se preocupe, deixe sua mensagem que responderemos assim que voltarmos!`;

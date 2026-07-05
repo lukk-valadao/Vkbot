@@ -219,7 +219,7 @@ test('first booking for new customer creates minimal customer without asking for
   }
 
   assert.equal(savedCustomer.phone_id, '5511999990000@c.us');
-  assert.equal(savedCustomer.name, 'Cliente WhatsApp');
+  assert.equal(savedCustomer.name, 'Parceiro/a');
   assert.equal(savedCustomer.whatsapp, '11999990000');
   assert.equal(savedCustomer.password_hash, undefined);
   assert.equal(createdBooking.userId, '5511999990000@c.us');
