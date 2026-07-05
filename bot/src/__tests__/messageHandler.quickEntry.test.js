@@ -345,6 +345,21 @@ test('new customer keeps persisted inicio_opcoes between independent messages', 
   }
 });
 
+test('post-booking option 2 finishes without restarting the initial prompt', async () => {
+  const handler = buildHandler();
+  const estado = { nome: null, etapa: 'ask_more_booking', fluxo_atual: null, contexto: {} };
+  const sent = [];
+  handler.carregarEstado = async () => estado;
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  await handler._processInternal({ from: 'u2', body: '2' }, {});
+
+  assert.equal(estado.etapa, 'pos_agendamento_finalizado');
+  assert.match(sent[0], /Seu horário está confirmado/i);
+  assert.match(sent[0], /digite menu/i);
+  assert.equal(/Quer agendar um corte ou atendimento/i.test(sent[0]), false);
+});
+
 test('menu option 1 starts booking flow with a single guidance message', async () => {
   const handler = buildHandler();
   const estado = { nome: null, etapa: 'menu', fluxo_atual: null, contexto: {} };

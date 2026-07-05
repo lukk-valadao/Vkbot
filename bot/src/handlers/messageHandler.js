@@ -2445,7 +2445,7 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
 
     if (estado.etapa === 'ask_more_booking') {
       if (num === '2' || ['nao', 'não', 'n'].includes(textoLower)) {
-        estado.etapa = 'menu';
+        estado.etapa = 'pos_agendamento_finalizado';
         delete estado.contexto.pending_booking_for;
         return this._send(client, msg.from, 'Perfeito! Seu horário está confirmado. Digite menu se precisar de mais alguma coisa.');
       }

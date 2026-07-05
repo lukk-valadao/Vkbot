@@ -66,8 +66,9 @@ test('ask_more_booking option 2 ends normally', async () => {
   handler._send = async (_client, _to, text) => { sent.push(text); };
 
   await handler._processInternal({ from: 'u1', body: '2' }, {});
-  assert.equal(estado.etapa, 'menu');
+  assert.equal(estado.etapa, 'pos_agendamento_finalizado');
   assert.match(sent[0], /Seu horário está confirmado/);
+  assert.match(sent[0], /digite menu/i);
 });
 
 test('ask_more_booking option 1 asks dependent name', async () => {
