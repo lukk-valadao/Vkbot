@@ -93,3 +93,39 @@ test('userCreateSchema requires password for professional users too', () => {
   });
   assert.equal(result.role, 'professional');
 });
+
+test('appointmentItemSchema validates discount items', () => {
+  // 3. desconto negativo aceito
+  const discountOk = appointmentItemSchema.parse({
+    item_type: 'discount',
+    description: 'Desconto de R$10',
+    quantity: 1,
+    unit_price: -10,
+  });
+  assert.equal(discountOk.item_type, 'discount');
+  assert.equal(discountOk.unit_price, -10);
+
+  // 4. desconto positivo rejeitado
+  assert.throws(() => appointmentItemSchema.parse({
+    item_type: 'discount',
+    description: 'Desconto positivo',
+    quantity: 1,
+    unit_price: 10,
+  }));
+
+  // 5. desconto zero rejeitado
+  assert.throws(() => appointmentItemSchema.parse({
+    item_type: 'discount',
+    description: 'Desconto zero',
+    quantity: 1,
+    unit_price: 0,
+  }));
+
+  // 6. desconto com quantity !== 1 rejeitado
+  assert.throws(() => appointmentItemSchema.parse({
+    item_type: 'discount',
+    description: 'Desconto quantia',
+    quantity: 2,
+    unit_price: -10,
+  }));
+});

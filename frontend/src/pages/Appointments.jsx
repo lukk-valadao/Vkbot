@@ -291,8 +291,11 @@ export default function Appointments() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
-          name: `Desconto: ${discountForm.description}`, 
-          price: -Math.abs(parseFloat(discountForm.value)) 
+          item_type: 'discount',
+          name: `Desconto: ${discountForm.description || 'desconto'}`, 
+          description: discountForm.description || 'desconto',
+          price: -Math.abs(parseFloat(discountForm.value)),
+          quantity: 1
         })
       });
 
@@ -415,7 +418,11 @@ export default function Appointments() {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
   const formatCommissionPercent = (value) => `${Number(value || 0).toFixed(2)}%`;
-  const formatItemTypeLabel = (type) => type === 'service' ? 'Serviço' : 'Produto';
+  const formatItemTypeLabel = (type) => {
+    if (type === 'service') return 'Serviço';
+    if (type === 'discount') return 'Desconto';
+    return 'Produto';
+  };
   const getDetailedFinancialItems = (app) => {
     const detailedItems = app?.appointment_financial_items ?? app?.financial_items;
     return Array.isArray(detailedItems) ? detailedItems : [];

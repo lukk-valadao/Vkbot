@@ -83,7 +83,35 @@ const legacyAppointmentItemSchema = z.object({
   price: z.coerce.number().min(0).max(100000),
 });
 
-const appointmentItemSchema = z.union([legacyAppointmentItemSchema, appointmentFinancialItemSchema]);
+const appointmentDiscountItemSchema = z.object({
+  item_type: z.literal('discount'),
+  item_id: idStringSchema.optional(),
+  description: optionalSafeString(1000).optional(),
+  name: safeString(120).optional(),
+  quantity: z.coerce.number().int().refine(val => val === 1, { message: "Quantity must be 1 for discounts" }),
+  unit_price: z.coerce.number().optional(),
+  price: z.coerce.number().optional(),
+  commission_percent: z.coerce.number().min(0).max(100).optional(),
+  professional_id: optionalSafeString(100).optional(),
+  appointment_id: optionalSafeString(100).optional(),
+}).refine(data => {
+  const priceVal = data.unit_price ?? data.price;
+  return priceVal !== undefined && priceVal < 0;
+}, {
+  message: "Price or unit_price must be negative for discounts",
+  path: ["unit_price"]
+}).transform(data => {
+  const resolvedPrice = data.unit_price ?? data.price;
+  const desc = data.description || data.name || 'Desconto';
+  return {
+    ...data,
+    description: desc,
+    unit_price: resolvedPrice,
+    price: resolvedPrice,
+  };
+});
+
+const appointmentItemSchema = z.union([legacyAppointmentItemSchema, appointmentFinancialItemSchema, appointmentDiscountItemSchema]);
 
 const userBaseSchema = z.object({
   name: safeString(120),
