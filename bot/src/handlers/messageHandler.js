@@ -91,6 +91,43 @@ class MessageHandler {
     return 'Parceiro/a';
   }
 
+  _normalizeCustomerName(nome) {
+    const raw = String(nome || '').trim();
+    if (!raw) return '';
+
+    let cleaned = raw;
+    const prefixes = [
+      /^(eu sou|me chamo|pode me chamar de|sou|aqui e|aqui é)\s+(o\s+|a\s+)?/i,
+      /^meu nome (é|e)\s+/i,
+      /^o meu nome (é|e)\s+/i,
+    ];
+
+    for (const prefix of prefixes) {
+      if (prefix.test(cleaned)) {
+        cleaned = cleaned.replace(prefix, '').trim();
+        break;
+      }
+    }
+
+    cleaned = cleaned
+      .replace(/[^\p{L}\s'-]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!cleaned) return '';
+
+    return cleaned
+      .split(' ')
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toLocaleUpperCase('pt-BR') + part.slice(1).toLocaleLowerCase('pt-BR'))
+      .join(' ');
+  }
+
+  _looksLikePhoneNumber(value) {
+    const digits = String(value || '').replace(/\D/g, '');
+    return digits.length >= 8 && digits.length >= String(value || '').replace(/\s/g, '').length - 2;
+  }
+
   _isPlaceholderCustomerName(nome) {
     if (!nome) return false;
 
@@ -110,6 +147,35 @@ class MessageHandler {
   _getDisplayName(nome, fallback = this._getFriendlyFallbackName()) {
     if (!nome || this._isPlaceholderCustomerName(nome)) return fallback;
     return String(nome).trim();
+  }
+
+  _getSessionCustomerName(nome) {
+    const normalizedName = this._normalizeCustomerName(nome);
+    return this._isValidCustomerName(normalizedName) ? normalizedName : null;
+  }
+
+  _extractNameFromContact(contact) {
+    if (!contact) return null;
+
+    const fields = ['pushname', 'name', 'shortName', 'verifiedName'];
+    for (const field of fields) {
+      const normalized = this._normalizeCustomerName(contact[field]);
+      if (this._isValidCustomerName(normalized)) {
+        return normalized;
+      }
+    }
+
+    return null;
+  }
+
+  async _extractLikelyCustomerNameFromWhatsApp(msg) {
+    try {
+      const contact = typeof msg?.getContact === 'function' ? await msg.getContact() : null;
+      return this._extractNameFromContact(contact);
+    } catch (error) {
+      console.warn('[CUSTOMER_NAME_LOOKUP] Failed to resolve WhatsApp contact name:', error.message);
+      return null;
+    }
   }
 
   _getBaseVars(estado = {}) {
@@ -376,10 +442,11 @@ class MessageHandler {
     if (!session) {
       // 👤 Tenta recuperar dados do cadastro (Clientes registrados)
       const customer = await db.getCustomer(userId);
-      if (customer && isNomeValido(customer.name)) {
+      const customerName = this._getSessionCustomerName(customer?.name);
+      if (customerName) {
         this.estados[userId] = {
           ...this.getEstado(userId),
-          nome: customer.name.split(' ')[0], // Usa o primeiro nome para a sessão
+          nome: customerName,
           etapa: 'quick_confirm_service', // Entrada rápida para cliente já cadastrado
           contexto: { quick_entry_enabled: true }
         };
@@ -438,10 +505,12 @@ class MessageHandler {
   }
 
   _isValidCustomerName(nome) {
-    if (!nome) return false;
-    const clean = String(nome).split(' ')[0].replace(/[^a-zA-ZÀ-ÿ\s]/g, '').trim();
+    const normalizedName = this._normalizeCustomerName(nome);
+    if (!normalizedName) return false;
+    if (this._looksLikePhoneNumber(normalizedName)) return false;
+    const clean = normalizedName.split(' ')[0].replace(/[^a-zA-ZÀ-ÿ\s]/g, '').trim();
     const norm = this._normalizar(clean);
-    if (this._isPlaceholderCustomerName(nome) || this._isPlaceholderCustomerName(clean)) return false;
+    if (this._isPlaceholderCustomerName(nome) || this._isPlaceholderCustomerName(normalizedName) || this._isPlaceholderCustomerName(clean)) return false;
     if (clean.length < 2 || norm === 'null' || norm.includes('amig') || norm.includes('colega') || norm === 'cliente') return false;
     if (this._nomesInvalidos.has(norm)) return false;
     return true;
@@ -1025,22 +1094,35 @@ class MessageHandler {
     return this._send(client, chatId, `${this._getBookingGuidanceMessage()}\n\n${dynamicPrompt}`);
   }
 
-  async _finalizeFirstBookingWithMinimalCustomer(client, msg, estado, service, slot) {
-    const fallbackName = this._getDisplayName(estado.nome);
-    const derivedWhatsApp = msg.from.includes('@c.us')
+  _deriveWhatsAppFromMessage(msg) {
+    return msg.from.includes('@c.us')
       ? msg.from.split('@')[0].replace(/^55/, '')
       : null;
+  }
 
-    estado.nome = fallbackName;
+  async _saveConfirmedCustomerName(msg, estado, customerName) {
+    const normalizedName = this._normalizeCustomerName(customerName);
+    if (!this._isValidCustomerName(normalizedName)) {
+      throw new Error('invalid_customer_name');
+    }
+
+    const derivedWhatsApp = this._deriveWhatsAppFromMessage(msg);
+    estado.nome = normalizedName;
 
     await db.saveCustomer({
       phone_id: msg.from,
-      name: fallbackName,
+      name: normalizedName,
       whatsapp: derivedWhatsApp && derivedWhatsApp.length >= 10 ? derivedWhatsApp : null,
       metadata: derivedWhatsApp && derivedWhatsApp.length >= 10
         ? { whatsapp_confirmado: derivedWhatsApp }
         : {}
     });
+
+    return normalizedName;
+  }
+
+  async _finalizeFirstBookingWithMinimalCustomer(client, msg, estado, service, slot, customerName) {
+    await this._saveConfirmedCustomerName(msg, estado, customerName);
 
     await this.bookingService.createBooking({
       userId: msg.from,
@@ -1049,6 +1131,111 @@ class MessageHandler {
       slot,
       bookingFor: estado.contexto.booking?.bookingFor || null
     });
+  }
+
+  async _sendBookingConfirmed(client, msg, estado, service, slot) {
+    this.atualizarMetrica('fluxos_concluidos');
+    const confirmedMsg = this._getMsg('flow_control.booking_confirmed', '✅ Agendamento confirmado com sucesso!\n\nServiço: {servico}\nProfissional: {profissional}\nData: {data}\nHora: {hora}\n\n💡 Você poderá consultar seus agendamentos digitando *7* no menu inicial.');
+    this._clearBookingState(estado);
+    estado.fluxo_atual = null;
+    estado.etapa = 'ask_more_booking';
+    delete estado.contexto.pending_booking_for;
+
+    return this._send(client, msg.from, this._render(confirmedMsg, {
+      ...this._getBaseVars(estado),
+      servico: service.name || service.nome,
+      profissional: slot.professionalName,
+      data: this._formatDateLabel(slot.date),
+      hora: slot.start
+    }) + '\n\nAgendamento confirmado! Quer marcar mais alguém?\n\n1 - Sim\n2 - Não');
+  }
+
+  async _finalizeBookingAfterNameGate(client, msg, estado, customerName) {
+    const booking = estado.contexto.booking || {};
+    const service = this._getServicesList().find(item => item.id === booking.serviceId);
+    const slot = booking.slot;
+
+    if (!service || !slot) {
+      throw new Error('missing_booking_context');
+    }
+
+    await this._finalizeFirstBookingWithMinimalCustomer(client, msg, estado, service, slot, customerName);
+    return this._sendBookingConfirmed(client, msg, estado, service, slot);
+  }
+
+  async _startBookingNameGate(client, msg, estado, service, slot) {
+    const booking = estado.contexto.booking || {};
+    booking.slot = slot;
+    if (!this._isValidCustomerName(estado.nome)) {
+      estado.nome = null;
+    }
+    const suggestedName = await this._extractLikelyCustomerNameFromWhatsApp(msg);
+
+    if (suggestedName) {
+      booking.suggestedCustomerName = suggestedName;
+      estado.etapa = 'confirmar_nome_agendamento';
+      return this._send(
+        client,
+        msg.from,
+        `Encontrei este nome para seu atendimento: ${suggestedName}\n\nEsse nome está correto?\n\n1 - Sim\n2 - Não, quero alterar`
+      );
+    }
+
+    delete booking.suggestedCustomerName;
+    estado.etapa = 'coletar_nome_agendamento';
+    return this._send(client, msg.from, 'Como você quer que seu nome apareça no agendamento?');
+  }
+
+  async _handleBookingNameConfirmation(client, msg, estado, texto) {
+    const booking = estado.contexto.booking || {};
+    const num = this._extrairNumero(texto);
+    const normalized = this._normalizar(texto);
+
+    if (num === '1' || normalized === 'sim') {
+      try {
+        return await this._finalizeBookingAfterNameGate(client, msg, estado, booking.suggestedCustomerName);
+      } catch (err) {
+        console.error('❌ Falha ao finalizar agendamento após confirmação de nome:', err.message);
+        return this._send(client, msg.from, '⚠️ Tive um problema técnico ao confirmar seu agendamento. Por favor, tente novamente em alguns instantes ou fale com um atendente.');
+      }
+    }
+
+    if (num === '2' || normalized === 'nao' || normalized === 'não') {
+      estado.etapa = 'coletar_nome_agendamento';
+      return this._send(client, msg.from, 'Sem problema. Como você quer que seu nome apareça no agendamento?');
+    }
+
+    return this._send(client, msg.from, `Responda com *1* para confirmar o nome *${booking.suggestedCustomerName}* ou *2* para alterar.`);
+  }
+
+  async _handleBookingNameManualInput(client, msg, estado, texto) {
+    const customerName = this._normalizeCustomerName(texto);
+    if (!this._isValidCustomerName(customerName)) {
+      if (!this._isValidCustomerName(estado.nome)) {
+        estado.nome = null;
+      }
+      return this._send(client, msg.from, 'Não consegui usar esse nome no agendamento. Me envie seu nome, por favor.');
+    }
+
+    try {
+      return await this._finalizeBookingAfterNameGate(client, msg, estado, customerName);
+    } catch (err) {
+      console.error('❌ Falha ao finalizar agendamento após coleta de nome:', err.message);
+      return this._send(client, msg.from, '⚠️ Tive um problema técnico ao confirmar seu agendamento. Por favor, tente novamente em alguns instantes ou fale com um atendente.');
+    }
+  }
+
+  async _createBookingForExistingCustomer(client, msg, estado, service, slot, customer) {
+    estado.nome = this._normalizeCustomerName(customer.name);
+    await this.bookingService.createBooking({
+      userId: msg.from,
+      estado,
+      service,
+      slot,
+      bookingFor: estado.contexto.booking?.bookingFor || null
+    });
+
+    return this._sendBookingConfirmed(client, msg, estado, service, slot);
   }
 
   async _sendBookingDateOptions(client, chatId, estado, service, professionalId = null) {
@@ -1157,6 +1344,14 @@ class MessageHandler {
     const booking = estado.contexto.booking || {};
     const services = this._getServicesList();
     const textoLower = this._normalizar(texto);
+
+    if (estado.etapa === 'confirmar_nome_agendamento') {
+      return this._handleBookingNameConfirmation(client, msg, estado, texto);
+    }
+
+    if (estado.etapa === 'coletar_nome_agendamento') {
+      return this._handleBookingNameManualInput(client, msg, estado, texto);
+    }
 
     // 🚪 ESCAPE HATCH: Permite sair do fluxo de agendamento se o usuário desejar
     const escapeKeywords = ['atendimento', 'humano', 'cancelar', 'sair', 'parar', 'menu', 'voltar', 'especialista', 'ajuda'];
@@ -1317,37 +1512,14 @@ class MessageHandler {
       // 👤 VERIFICA SE É O PRIMEIRO AGENDAMENTO
       const customer = await db.getCustomer(msg.from);
       if (!customer || !this._isValidCustomerName(customer.name)) {
-        await this._finalizeFirstBookingWithMinimalCustomer(client, msg, estado, service, slot);
-      } else {
-        await this.bookingService.createBooking({
-          userId: msg.from,
-          estado,
-          service,
-          slot,
-          bookingFor: booking.bookingFor || null
-        });
+        return this._startBookingNameGate(client, msg, estado, service, slot);
       }
 
+      return this._createBookingForExistingCustomer(client, msg, estado, service, slot, customer);
     } catch (err) {
       console.error('❌ Falha ao processar agendamento final:', err.message);
       return this._send(client, msg.from, '⚠️ Tive um problema técnico ao confirmar seu agendamento. Por favor, tente novamente em alguns instantes ou fale com um atendente.');
     }
-
-
-    this.atualizarMetrica('fluxos_concluidos');
-    const confirmedMsg = this._getMsg('flow_control.booking_confirmed', '✅ Agendamento confirmado com sucesso!\n\nServiço: {servico}\nProfissional: {profissional}\nData: {data}\nHora: {hora}\n\n💡 Você poderá consultar seus agendamentos digitando *7* no menu inicial.');
-    this._clearBookingState(estado);
-    estado.fluxo_atual = null;
-    estado.etapa = 'ask_more_booking';
-    delete estado.contexto.pending_booking_for;
-
-    return this._send(client, msg.from, this._render(confirmedMsg, {
-      ...this._getBaseVars(estado),
-      servico: service.name || service.nome,
-      profissional: slot.professionalName,
-      data: this._formatDateLabel(slot.date),
-      hora: slot.start
-    }) + '\n\nAgendamento confirmado! Quer marcar mais alguém?\n\n1 - Sim\n2 - Não');
   }
 
   async _processCustomerRegistrationFlow(client, msg, estado, texto) {
@@ -1373,7 +1545,12 @@ class MessageHandler {
     }
 
     if (estado.passo_atual === 1) {
-      estado.nome = texto.trim();
+      const customerName = this._normalizeCustomerName(texto);
+      if (!this._isValidCustomerName(customerName)) {
+        estado.nome = null;
+        return this._send(client, msg.from, 'Não consegui usar esse nome no cadastro. Me envie seu nome, por favor.');
+      }
+      estado.nome = customerName;
       estado.passo_atual = 2;
       return this._send(client, msg.from, `Prazer, ${estado.nome}! Agora, escolha uma *senha* de acesso para sua futura área do cliente:`);
     }
@@ -1385,9 +1562,17 @@ class MessageHandler {
       }
 
       try {
+        const customerName = this._normalizeCustomerName(estado.nome);
+        if (!this._isValidCustomerName(customerName)) {
+          estado.nome = null;
+          estado.passo_atual = 1;
+          return this._send(client, msg.from, 'Antes de salvar seu cadastro, me envie seu nome, por favor.');
+        }
+        estado.nome = customerName;
+
         await db.saveCustomer({
           phone_id: msg.from,
-          name: estado.nome,
+          name: customerName,
           password_hash: this._hashPassword(password)
         });
 
@@ -1446,7 +1631,12 @@ class MessageHandler {
         estado.etapa_interna = 'mudando_nome';
         return this._send(client, msg.from, `Sem problemas! Digite seu nome completo abaixo:`);
       } else if (estado.etapa_interna === 'mudando_nome') {
-        estado.nome = texto.trim();
+        const customerName = this._normalizeCustomerName(texto);
+        if (!this._isValidCustomerName(customerName)) {
+          estado.nome = null;
+          return this._send(client, msg.from, `Não consegui usar esse nome. Digite seu nome completo abaixo:`);
+        }
+        estado.nome = customerName;
         delete estado.etapa_interna;
         estado.passo_atual = 2;
         
@@ -1514,10 +1704,18 @@ class MessageHandler {
     const slot = booking.slot;
 
     try {
+      const customerName = this._normalizeCustomerName(estado.nome);
+      if (!this._isValidCustomerName(customerName)) {
+        estado.nome = null;
+        estado.passo_atual = 1;
+        return this._send(client, msg.from, 'Antes de finalizar, me envie seu nome, por favor.');
+      }
+      estado.nome = customerName;
+
       // 1. Salva o cliente
       await db.saveCustomer({
         phone_id: msg.from,
-        name: estado.nome,
+        name: customerName,
         whatsapp: estado.contexto.registro_whatsapp,
         password_hash: this._hashPassword(password),
         metadata: { whatsapp_confirmado: estado.contexto.registro_whatsapp }
@@ -2174,8 +2372,9 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
       });
       if (isGreeting) {
         const customer = await db.getCustomer(msg.from);
-        if (customer && this._isValidCustomerName(customer.name)) {
-          estado.nome = customer.name.split(' ')[0];
+        const customerName = this._getSessionCustomerName(customer?.name);
+        if (customerName) {
+          estado.nome = customerName;
           estado.etapa = 'quick_confirm_service';
           return this._sendQuickEntryPrompt(client, msg.from, estado);
         }
@@ -2244,15 +2443,15 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
       
       if (isObject && respConv.acao === 'mostrar_menu') {
          const customer = await db.getCustomer(msg.from);
+         const customerName = this._getSessionCustomerName(customer?.name);
          const shouldShowQuickEntry = (
           estado.etapa === 'menu' &&
           !estado.fluxo_atual &&
-          customer &&
-          this._isValidCustomerName(customer.name)
+          Boolean(customerName)
          );
 
          if (shouldShowQuickEntry) {
-          estado.nome = customer.name.split(' ')[0];
+          estado.nome = customerName;
           estado.etapa = 'quick_confirm_service';
           return this._sendQuickEntryPrompt(client, msg.from, estado);
          }
@@ -2483,7 +2682,7 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
       if (num === '2' || ['nao', 'não', 'n'].includes(textoLower)) {
         estado.etapa = 'pos_agendamento_finalizado';
         delete estado.contexto.pending_booking_for;
-        return this._send(client, msg.from, 'Perfeito! Seu horário está confirmado. Digite menu se precisar de mais alguma coisa.');
+        return this._send(client, msg.from, `Perfeito, ${this._getDisplayName(estado.nome)}! Seu horário está confirmado. Digite menu se precisar de mais alguma coisa.`);
       }
       if (num === '1' || ['sim', 's'].includes(textoLower)) {
         estado.etapa = 'child_name_input';
@@ -2916,10 +3115,11 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
         estado.etapa = 'area_cliente_dados';
         return this._handleMeusDados(client, msg.from, estado);
       }
-      if (texto.length < 3) return this._send(client, msg.from, "O nome deve ter pelo menos 3 caracteres.");
+      const customerName = this._normalizeCustomerName(texto);
+      if (!this._isValidCustomerName(customerName)) return this._send(client, msg.from, "O nome informado não parece válido. Envie seu nome, por favor.");
       try {
-        await db.updateCustomerData(msg.from, { name: texto });
-        estado.nome = texto.split(' ')[0];
+        await db.updateCustomerData(msg.from, { name: customerName });
+        estado.nome = customerName;
         await this._send(client, msg.from, "✅ Nome atualizado com sucesso!");
         estado.etapa = 'area_cliente_dados';
         return this._handleMeusDados(client, msg.from, estado);

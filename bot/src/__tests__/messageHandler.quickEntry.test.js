@@ -119,6 +119,15 @@ test('_getDisplayName uses friendly fallback for unnamed and legacy placeholder 
   assert.equal(handler._getDisplayName('Oslo'), 'Oslo');
 });
 
+test('_isValidCustomerName rejects visual fallback and legacy placeholders', () => {
+  const handler = buildHandler();
+
+  assert.equal(handler._isValidCustomerName('Parceiro/a'), false);
+  assert.equal(handler._isValidCustomerName('Cliente WhatsApp'), false);
+  assert.equal(handler._isValidCustomerName('5511999990000'), false);
+  assert.equal(handler._isValidCustomerName('Ana Maria'), true);
+});
+
 test('quick entry sends prompt for registered customer', async () => {
   const handler = buildHandler();
   const sent = [];
@@ -540,6 +549,18 @@ test('menu uses friendly fallback name for legacy placeholder customer', async (
   assert.equal(sent[0].includes('Cliente WhatsApp'), false);
 });
 
+test('menu uses real customer name when session has valid name', async () => {
+  const handler = buildHandler();
+  const estado = { nome: 'Ana Maria', etapa: 'menu', fluxo_atual: null, contexto: {} };
+  const sent = [];
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  await handler._enviarMenu({}, 'u2', estado);
+
+  assert.match(sent[0], /Ana Maria/);
+  assert.equal(sent[0].includes('Parceiro/a'), false);
+});
+
 test('menu option 1 starts booking flow with a single guidance message', async () => {
   const handler = buildHandler();
   const estado = { nome: null, etapa: 'menu', fluxo_atual: null, contexto: {} };
@@ -604,6 +625,27 @@ test('registered customer gets quick entry again from menu greeting', async () =
   assert.equal(estado.etapa, 'quick_confirm_service');
   assert.match(sent[0], /Vai ser corte hoje\?/);
   assert.equal(sent.includes('MENU'), false);
+});
+
+test('registered customer greeting uses normalized saved full name in quick entry', async () => {
+  const handler = buildHandler();
+  const originalGetCustomer = db.getCustomer;
+  const estado = { nome: null, etapa: 'menu', fluxo_atual: null, contexto: {} };
+  const sent = [];
+  db.getCustomer = async () => ({ phone_id: 'u1', name: 'ana maria' });
+  handler.carregarEstado = async () => estado;
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+  handler._enviarMenu = async () => { sent.push('MENU'); };
+
+  try {
+    await handler._processInternal({ from: 'u1', body: 'bom dia' }, {});
+  } finally {
+    db.getCustomer = originalGetCustomer;
+  }
+
+  assert.equal(estado.nome, 'Ana Maria');
+  assert.equal(estado.etapa, 'quick_confirm_service');
+  assert.match(sent[0], /Oi, Ana Maria! Vai ser corte hoje\?/);
 });
 
 test('_getServiceByInput ignores non-service text and matches services with name field', () => {

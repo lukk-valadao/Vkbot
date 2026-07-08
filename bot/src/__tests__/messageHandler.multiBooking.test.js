@@ -19,10 +19,9 @@ function buildHandler() {
   return handler;
 }
 
-test('after booking confirmation asks if wants to book for someone else', async () => {
-  const handler = buildHandler();
-  const estado = {
-    nome: 'Oslo',
+function buildConfirmedBookingState(nome = null) {
+  return {
+    nome,
     etapa: 'menu',
     fluxo_atual: 'agendamento',
     contexto: {
@@ -38,8 +37,17 @@ test('after booking confirmation asks if wants to book for someone else', async 
       }
     }
   };
+}
+
+function setupBookingDependencies(handler) {
   handler._getServicesList = () => [{ id: 'svc-1', name: 'Corte', duration_min: 30, price: 60 }];
   handler.availabilityService.getAvailableTimes = async () => [{ start: '10:00', professionalId: 'davi', professionalName: 'Davi', date: '2026-06-01' }];
+}
+
+test('after booking confirmation asks if wants to book for someone else', async () => {
+  const handler = buildHandler();
+  const estado = buildConfirmedBookingState('Oslo');
+  setupBookingDependencies(handler);
   const originalGetCustomer = db.getCustomer;
   db.getCustomer = async () => ({ phone_id: 'u1', name: 'Oslo' });
   const calls = [];
@@ -69,6 +77,20 @@ test('ask_more_booking option 2 ends normally', async () => {
   assert.equal(estado.etapa, 'pos_agendamento_finalizado');
   assert.match(sent[0], /Seu horário está confirmado/);
   assert.match(sent[0], /digite menu/i);
+});
+
+test('post-booking option 2 uses confirmed real customer name', async () => {
+  const handler = buildHandler();
+  const estado = { nome: 'Ana Maria', etapa: 'ask_more_booking', contexto: {} };
+  const sent = [];
+  handler.carregarEstado = async () => estado;
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  await handler._processInternal({ from: 'u1', body: '2' }, {});
+
+  assert.equal(estado.etapa, 'pos_agendamento_finalizado');
+  assert.match(sent[0], /Perfeito, Ana Maria!/);
+  assert.equal(sent[0].includes('Parceiro/a'), false);
 });
 
 test('ask_more_booking option 1 asks dependent name', async () => {
@@ -177,27 +199,10 @@ test('two sequential bookings keep phone_id and set dependent notes on second bo
   assert.equal(created[1].bookingFor.relation_hint, 'dependente');
 });
 
-test('first booking for new customer creates minimal customer without asking for password', async () => {
+test('first booking for new customer with WhatsApp name asks confirmation before creating appointment', async () => {
   const handler = buildHandler();
-  const estado = {
-    nome: null,
-    etapa: 'menu',
-    fluxo_atual: 'agendamento',
-    contexto: {
-      booking: {
-        serviceId: 'svc-1',
-        serviceName: 'Corte',
-        professionalId: 'davi',
-        professionalName: 'Davi',
-        date: '2026-06-01',
-        time: '10:00',
-        slot: { start: '10:00', professionalId: 'davi' },
-        bookingFor: null
-      }
-    }
-  };
-  handler._getServicesList = () => [{ id: 'svc-1', name: 'Corte', duration_min: 30, price: 60 }];
-  handler.availabilityService.getAvailableTimes = async () => [{ start: '10:00', professionalId: 'davi', professionalName: 'Davi', date: '2026-06-01' }];
+  const estado = buildConfirmedBookingState(null);
+  setupBookingDependencies(handler);
   const originalGetCustomer = db.getCustomer;
   const originalSaveCustomer = db.saveCustomer;
   const originalCreateBooking = handler.bookingService.createBooking;
@@ -211,19 +216,212 @@ test('first booking for new customer creates minimal customer without asking for
   handler._send = async (_client, _to, text) => { sent.push(text); };
 
   try {
-    await handler._processBookingFlow({}, { from: '5511999990000@c.us' }, estado, '1');
+    await handler._processBookingFlow({}, {
+      from: '5511999990000@c.us',
+      getContact: async () => ({ pushname: 'ana maria', number: '5511999990000' })
+    }, estado, '1');
   } finally {
     db.getCustomer = originalGetCustomer;
     db.saveCustomer = originalSaveCustomer;
     handler.bookingService.createBooking = originalCreateBooking;
   }
 
+  assert.equal(savedCustomer, null);
+  assert.equal(createdBooking, null);
+  assert.equal(estado.etapa, 'confirmar_nome_agendamento');
+  assert.equal(estado.contexto.booking.suggestedCustomerName, 'Ana Maria');
+  assert.match(sent[0], /Encontrei este nome para seu atendimento: Ana Maria/);
+});
+
+test('booking name confirmation option 1 saves extracted name and creates appointment', async () => {
+  const handler = buildHandler();
+  const estado = buildConfirmedBookingState(null);
+  estado.etapa = 'confirmar_nome_agendamento';
+  estado.contexto.booking.suggestedCustomerName = 'Ana Maria';
+  setupBookingDependencies(handler);
+  const originalSaveCustomer = db.saveCustomer;
+  const originalCreateBooking = handler.bookingService.createBooking;
+  const sent = [];
+  let savedCustomer = null;
+  let createdBooking = null;
+
+  db.saveCustomer = async (payload) => { savedCustomer = payload; return payload; };
+  handler.bookingService.createBooking = async (payload) => { createdBooking = payload; };
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  try {
+    await handler._processBookingFlow({}, { from: '5511999990000@c.us' }, estado, '1');
+  } finally {
+    db.saveCustomer = originalSaveCustomer;
+    handler.bookingService.createBooking = originalCreateBooking;
+  }
+
   assert.equal(savedCustomer.phone_id, '5511999990000@c.us');
-  assert.equal(savedCustomer.name, 'Parceiro/a');
+  assert.equal(savedCustomer.name, 'Ana Maria');
   assert.equal(savedCustomer.whatsapp, '11999990000');
   assert.equal(savedCustomer.password_hash, undefined);
+  assert.equal(createdBooking.estado.nome, 'Ana Maria');
   assert.equal(createdBooking.userId, '5511999990000@c.us');
   assert.equal(estado.etapa, 'ask_more_booking');
   assert.match(sent[0], /Agendamento confirmado/i);
   assert.equal(/PIN|senha/i.test(sent[0]), false);
+});
+
+test('after extracted name confirmation next post-booking message uses confirmed name', async () => {
+  const handler = buildHandler();
+  const estado = buildConfirmedBookingState(null);
+  estado.etapa = 'confirmar_nome_agendamento';
+  estado.contexto.booking.suggestedCustomerName = 'Ana Maria';
+  setupBookingDependencies(handler);
+  const originalSaveCustomer = db.saveCustomer;
+  const originalCreateBooking = handler.bookingService.createBooking;
+  const sent = [];
+
+  db.saveCustomer = async (payload) => payload;
+  handler.bookingService.createBooking = async () => {};
+  handler.carregarEstado = async () => estado;
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  try {
+    await handler._processBookingFlow({}, { from: '5511999990000@c.us' }, estado, '1');
+    await handler._processInternal({ from: '5511999990000@c.us', body: '2' }, {});
+  } finally {
+    db.saveCustomer = originalSaveCustomer;
+    handler.bookingService.createBooking = originalCreateBooking;
+  }
+
+  assert.match(sent[1], /Perfeito, Ana Maria!/);
+});
+
+test('booking name confirmation option 2 asks manual name', async () => {
+  const handler = buildHandler();
+  const estado = buildConfirmedBookingState(null);
+  estado.etapa = 'confirmar_nome_agendamento';
+  estado.contexto.booking.suggestedCustomerName = 'Ana Maria';
+  const sent = [];
+  let createdBooking = null;
+
+  handler.bookingService.createBooking = async (payload) => { createdBooking = payload; };
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  await handler._processBookingFlow({}, { from: 'u1' }, estado, '2');
+
+  assert.equal(createdBooking, null);
+  assert.equal(estado.etapa, 'coletar_nome_agendamento');
+  assert.match(sent[0], /Como você quer que seu nome apareça no agendamento/);
+});
+
+test('manual valid booking name is saved and used in appointment', async () => {
+  const handler = buildHandler();
+  const estado = buildConfirmedBookingState(null);
+  estado.etapa = 'coletar_nome_agendamento';
+  setupBookingDependencies(handler);
+  const originalSaveCustomer = db.saveCustomer;
+  const originalCreateBooking = handler.bookingService.createBooking;
+  const sent = [];
+  let savedCustomer = null;
+  let createdBooking = null;
+
+  db.saveCustomer = async (payload) => { savedCustomer = payload; return payload; };
+  handler.bookingService.createBooking = async (payload) => { createdBooking = payload; };
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  try {
+    await handler._processBookingFlow({}, { from: '5511999990000@c.us' }, estado, 'carlos eduardo');
+  } finally {
+    db.saveCustomer = originalSaveCustomer;
+    handler.bookingService.createBooking = originalCreateBooking;
+  }
+
+  assert.equal(savedCustomer.name, 'Carlos Eduardo');
+  assert.equal(createdBooking.estado.nome, 'Carlos Eduardo');
+  assert.equal(estado.etapa, 'ask_more_booking');
+  assert.match(sent[0], /Agendamento confirmado/i);
+});
+
+test('after manual name collection next post-booking message uses manual name', async () => {
+  const handler = buildHandler();
+  const estado = buildConfirmedBookingState(null);
+  estado.etapa = 'coletar_nome_agendamento';
+  setupBookingDependencies(handler);
+  const originalSaveCustomer = db.saveCustomer;
+  const originalCreateBooking = handler.bookingService.createBooking;
+  const sent = [];
+
+  db.saveCustomer = async (payload) => payload;
+  handler.bookingService.createBooking = async () => {};
+  handler.carregarEstado = async () => estado;
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  try {
+    await handler._processBookingFlow({}, { from: '5511999990000@c.us' }, estado, 'carlos eduardo');
+    await handler._processInternal({ from: '5511999990000@c.us', body: '2' }, {});
+  } finally {
+    db.saveCustomer = originalSaveCustomer;
+    handler.bookingService.createBooking = originalCreateBooking;
+  }
+
+  assert.match(sent[1], /Perfeito, Carlos Eduardo!/);
+});
+
+test('manual invalid booking name asks again and does not create appointment', async () => {
+  const handler = buildHandler();
+  const estado = buildConfirmedBookingState(null);
+  estado.etapa = 'coletar_nome_agendamento';
+  setupBookingDependencies(handler);
+  const originalSaveCustomer = db.saveCustomer;
+  const originalCreateBooking = handler.bookingService.createBooking;
+  const sent = [];
+  let savedCustomer = null;
+  let createdBooking = null;
+
+  db.saveCustomer = async (payload) => { savedCustomer = payload; return payload; };
+  handler.bookingService.createBooking = async (payload) => { createdBooking = payload; };
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  try {
+    await handler._processBookingFlow({}, { from: '5511999990000@c.us' }, estado, 'Parceiro/a');
+  } finally {
+    db.saveCustomer = originalSaveCustomer;
+    handler.bookingService.createBooking = originalCreateBooking;
+  }
+
+  assert.equal(savedCustomer, null);
+  assert.equal(createdBooking, null);
+  assert.equal(estado.etapa, 'coletar_nome_agendamento');
+  assert.match(sent[0], /não consegui usar esse nome/i);
+});
+
+test('first booking without valid WhatsApp name asks manual name and does not save placeholder', async () => {
+  const handler = buildHandler();
+  const estado = buildConfirmedBookingState('Cliente WhatsApp');
+  setupBookingDependencies(handler);
+  const originalGetCustomer = db.getCustomer;
+  const originalSaveCustomer = db.saveCustomer;
+  const originalCreateBooking = handler.bookingService.createBooking;
+  const sent = [];
+  let savedCustomer = null;
+  let createdBooking = null;
+
+  db.getCustomer = async () => null;
+  db.saveCustomer = async (payload) => { savedCustomer = payload; return payload; };
+  handler.bookingService.createBooking = async (payload) => { createdBooking = payload; };
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  try {
+    await handler._processBookingFlow({}, {
+      from: '5511999990000@c.us',
+      getContact: async () => ({ pushname: 'Cliente WhatsApp', name: '5511999990000' })
+    }, estado, '1');
+  } finally {
+    db.getCustomer = originalGetCustomer;
+    db.saveCustomer = originalSaveCustomer;
+    handler.bookingService.createBooking = originalCreateBooking;
+  }
+
+  assert.equal(savedCustomer, null);
+  assert.equal(createdBooking, null);
+  assert.equal(estado.nome, null);
+  assert.equal(estado.etapa, 'coletar_nome_agendamento');
+  assert.match(sent[0], /Como você quer que seu nome apareça no agendamento/);
 });
