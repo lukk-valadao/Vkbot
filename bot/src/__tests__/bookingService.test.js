@@ -26,6 +26,7 @@ test('createBooking keeps primary customer name by default', async () => {
 
   assert.equal(captured.length, 1);
   assert.equal(captured[0].customer_name, 'Oslo');
+  assert.equal(captured[0].customer_phone, '11999990000');
   assert.equal(captured[0].notes.booked_by_phone_id, undefined);
   assert.equal(captured[0].notes.booked_by_name, undefined);
   assert.equal(captured[0].notes.fluxo, 'agendamento');

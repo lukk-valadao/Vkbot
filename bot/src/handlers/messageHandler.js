@@ -1094,10 +1094,48 @@ class MessageHandler {
     return this._send(client, chatId, `${this._getBookingGuidanceMessage()}\n\n${dynamicPrompt}`);
   }
 
-  _deriveWhatsAppFromMessage(msg) {
-    return msg.from.includes('@c.us')
-      ? msg.from.split('@')[0].replace(/^55/, '')
-      : null;
+  _normalizeWhatsAppDigits(value) {
+    const digits = String(value || '').replace(/\D/g, '');
+    if (!digits) return null;
+    if (digits.startsWith('55') && digits.length >= 12 && digits.length <= 15) return digits;
+    if (!digits.startsWith('55') && (digits.length === 10 || digits.length === 11)) return `55${digits}`;
+    return digits.length >= 10 && digits.length <= 15 ? digits : null;
+  }
+
+  async _resolveWhatsAppFromMessage(msg, customer = null, options = {}) {
+    const customerWhatsApp = this._normalizeWhatsAppDigits(customer?.whatsapp);
+    if (options.preferCustomer && customerWhatsApp) return customerWhatsApp;
+
+    try {
+      const contact = typeof msg?.getContact === 'function' ? await msg.getContact() : null;
+      const contactNumber = this._normalizeWhatsAppDigits(contact?.number);
+      if (contactNumber) return contactNumber;
+
+      const contactId = contact?.id || {};
+      const contactServer = String(contactId.server || '').toLowerCase();
+      const contactSerialized = String(contactId._serialized || '').toLowerCase();
+      if (contactId.user && contactServer !== 'lid' && !contactSerialized.includes('@lid')) {
+        const contactUser = this._normalizeWhatsAppDigits(contactId.user);
+        if (contactUser) return contactUser;
+      }
+    } catch (error) {
+      console.warn('[CUSTOMER_PHONE_LOOKUP] Failed to resolve WhatsApp contact phone:', error.message);
+    }
+
+    if (customerWhatsApp) return customerWhatsApp;
+
+    const from = String(msg?.from || '');
+    if (from.includes('@c.us')) {
+      return this._normalizeWhatsAppDigits(from.split('@')[0]);
+    }
+
+    return null;
+  }
+
+  _ensureBookingCustomerPhone(estado, whatsapp) {
+    if (!whatsapp) return;
+    estado.contexto = estado.contexto || {};
+    estado.contexto.telefone = estado.contexto.telefone || whatsapp;
   }
 
   async _saveConfirmedCustomerName(msg, estado, customerName) {
@@ -1106,23 +1144,27 @@ class MessageHandler {
       throw new Error('invalid_customer_name');
     }
 
-    const derivedWhatsApp = this._deriveWhatsAppFromMessage(msg);
+    const derivedWhatsApp = await this._resolveWhatsAppFromMessage(msg);
     estado.nome = normalizedName;
 
     await db.saveCustomer({
       phone_id: msg.from,
       name: normalizedName,
-      whatsapp: derivedWhatsApp && derivedWhatsApp.length >= 10 ? derivedWhatsApp : null,
-      metadata: derivedWhatsApp && derivedWhatsApp.length >= 10
+      whatsapp: derivedWhatsApp || null,
+      metadata: derivedWhatsApp
         ? { whatsapp_confirmado: derivedWhatsApp }
         : {}
     });
 
-    return normalizedName;
+    return {
+      name: normalizedName,
+      whatsapp: derivedWhatsApp,
+    };
   }
 
   async _finalizeFirstBookingWithMinimalCustomer(client, msg, estado, service, slot, customerName) {
-    await this._saveConfirmedCustomerName(msg, estado, customerName);
+    const customerIdentity = await this._saveConfirmedCustomerName(msg, estado, customerName);
+    this._ensureBookingCustomerPhone(estado, customerIdentity.whatsapp);
 
     await this.bookingService.createBooking({
       userId: msg.from,
@@ -1227,6 +1269,9 @@ class MessageHandler {
 
   async _createBookingForExistingCustomer(client, msg, estado, service, slot, customer) {
     estado.nome = this._normalizeCustomerName(customer.name);
+    const whatsapp = await this._resolveWhatsAppFromMessage(msg, customer, { preferCustomer: true });
+    this._ensureBookingCustomerPhone(estado, whatsapp);
+
     await this.bookingService.createBooking({
       userId: msg.from,
       estado,

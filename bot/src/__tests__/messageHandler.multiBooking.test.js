@@ -44,6 +44,22 @@ function setupBookingDependencies(handler) {
   handler.availabilityService.getAvailableTimes = async () => [{ start: '10:00', professionalId: 'davi', professionalName: 'Davi', date: '2026-06-01' }];
 }
 
+test('whatsapp resolver ignores lid contact id when real number is unavailable', async () => {
+  const handler = buildHandler();
+  const whatsapp = await handler._resolveWhatsAppFromMessage({
+    from: '126169613631638@lid',
+    getContact: async () => ({
+      id: {
+        user: '126169613631638',
+        server: 'lid',
+        _serialized: '126169613631638@lid'
+      }
+    })
+  });
+
+  assert.equal(whatsapp, null);
+});
+
 test('after booking confirmation asks if wants to book for someone else', async () => {
   const handler = buildHandler();
   const estado = buildConfirmedBookingState('Oslo');
@@ -250,21 +266,55 @@ test('booking name confirmation option 1 saves extracted name and creates appoin
   handler._send = async (_client, _to, text) => { sent.push(text); };
 
   try {
-    await handler._processBookingFlow({}, { from: '5511999990000@c.us' }, estado, '1');
+    await handler._processBookingFlow({}, {
+      from: '126169613631638@lid',
+      getContact: async () => ({ number: '5511999990000' })
+    }, estado, '1');
   } finally {
     db.saveCustomer = originalSaveCustomer;
     handler.bookingService.createBooking = originalCreateBooking;
   }
 
-  assert.equal(savedCustomer.phone_id, '5511999990000@c.us');
+  assert.equal(savedCustomer.phone_id, '126169613631638@lid');
   assert.equal(savedCustomer.name, 'Ana Maria');
-  assert.equal(savedCustomer.whatsapp, '11999990000');
+  assert.equal(savedCustomer.whatsapp, '5511999990000');
   assert.equal(savedCustomer.password_hash, undefined);
   assert.equal(createdBooking.estado.nome, 'Ana Maria');
-  assert.equal(createdBooking.userId, '5511999990000@c.us');
+  assert.equal(createdBooking.userId, '126169613631638@lid');
+  assert.equal(createdBooking.estado.contexto.telefone, '5511999990000');
   assert.equal(estado.etapa, 'ask_more_booking');
   assert.match(sent[0], /Agendamento confirmado/i);
   assert.equal(/PIN|senha/i.test(sent[0]), false);
+});
+
+test('existing customer booking uses saved whatsapp and keeps lid phone_id', async () => {
+  const handler = buildHandler();
+  const estado = buildConfirmedBookingState('Oslo');
+  setupBookingDependencies(handler);
+  const originalGetCustomer = db.getCustomer;
+  const originalCreateBooking = handler.bookingService.createBooking;
+  const sent = [];
+  let createdBooking = null;
+
+  db.getCustomer = async () => ({
+    phone_id: '126169613631638@lid',
+    name: 'Oslo',
+    whatsapp: '41995662156'
+  });
+  handler.bookingService.createBooking = async (payload) => { createdBooking = payload; };
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+
+  try {
+    await handler._processBookingFlow({}, { from: '126169613631638@lid' }, estado, '1');
+  } finally {
+    db.getCustomer = originalGetCustomer;
+    handler.bookingService.createBooking = originalCreateBooking;
+  }
+
+  assert.equal(createdBooking.userId, '126169613631638@lid');
+  assert.equal(createdBooking.estado.contexto.telefone, '5541995662156');
+  assert.equal(estado.etapa, 'ask_more_booking');
+  assert.match(sent[0], /Agendamento confirmado/i);
 });
 
 test('after extracted name confirmation next post-booking message uses confirmed name', async () => {
