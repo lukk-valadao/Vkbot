@@ -203,12 +203,16 @@ const buildAppointmentReceipt = async (db, appointmentId) => {
   const fallbackItems = normalizeAppointmentFallbackItems(appointment);
   const items = financialItems.length > 0 ? financialItems : fallbackItems;
 
-  const summaryGross = toNumber(appointment.appointment_financial_summary?.total_gross_amount);
-  const gross = financialItems.length > 0
-    ? (summaryGross || sumGross(items))
-    : (toNumber(appointment.total_price) || sumGross(items));
-
-  const discount = 0;
+  let gross = 0;
+  let discount = 0;
+  for (const item of items) {
+    const itemGross = toNumber(item.gross_amount);
+    if (itemGross < 0) {
+      discount += Math.abs(itemGross);
+    } else {
+      gross += itemGross;
+    }
+  }
   const net = gross - discount;
 
   return {

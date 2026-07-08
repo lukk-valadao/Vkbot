@@ -75,13 +75,13 @@ CREATE TABLE public.appointment_financial_items (
     company_net_amount numeric(10,2) NOT NULL DEFAULT 0.00,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT appointment_financial_items_item_type_check CHECK ((item_type)::text = ANY ((ARRAY['service'::character varying, 'product'::character varying])::text[])),
-    CONSTRAINT appointment_financial_items_quantity_check CHECK ((quantity > 0)),
-    CONSTRAINT appointment_financial_items_unit_price_check CHECK ((unit_price >= 0::numeric)),
-    CONSTRAINT appointment_financial_items_gross_amount_check CHECK ((gross_amount >= 0::numeric)),
+    CONSTRAINT appointment_financial_items_item_type_check CHECK ((item_type)::text = ANY ((ARRAY['service'::character varying, 'product'::character varying, 'discount'::character varying])::text[])),
+    CONSTRAINT appointment_financial_items_quantity_check CHECK ((((item_type)::text = ANY (ARRAY[('service'::character varying)::text, ('product'::character varying)::text])) AND (quantity > 0)) OR (((item_type)::text = 'discount'::text) AND (quantity = 1))),
+    CONSTRAINT appointment_financial_items_unit_price_check CHECK (((item_type)::text = ANY ((ARRAY['service'::character varying, 'product'::character varying])::text[]) AND unit_price >= 0::numeric) OR ((item_type)::text = 'discount'::text AND unit_price < 0::numeric)),
+    CONSTRAINT appointment_financial_items_gross_amount_check CHECK (((item_type)::text = ANY ((ARRAY['service'::character varying, 'product'::character varying])::text[]) AND gross_amount >= 0::numeric) OR ((item_type)::text = 'discount'::text AND gross_amount < 0::numeric)),
     CONSTRAINT appointment_financial_items_commission_percent_check CHECK ((commission_percent >= 0::numeric) AND (commission_percent <= 100::numeric)),
     CONSTRAINT appointment_financial_items_commission_amount_check CHECK ((commission_amount >= 0::numeric)),
-    CONSTRAINT appointment_financial_items_company_net_amount_check CHECK ((company_net_amount >= 0::numeric))
+    CONSTRAINT appointment_financial_items_company_net_amount_check CHECK (((item_type)::text = ANY ((ARRAY['service'::character varying, 'product'::character varying])::text[]) AND company_net_amount >= 0::numeric) OR ((item_type)::text = 'discount'::text AND company_net_amount < 0::numeric))
 );
 
 CREATE INDEX idx_appointment_financial_items_appointment_id ON public.appointment_financial_items USING btree (appointment_id);

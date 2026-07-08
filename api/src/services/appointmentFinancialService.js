@@ -12,14 +12,16 @@ const normalizeAppointmentItemPayload = (rawPayload, appointmentId, professional
       ? String(raw.name)
       : '';
 
-  const quantity = raw.quantity === undefined || raw.quantity === null ? 1 : Number(raw.quantity);
+  const quantity = itemType === 'discount' ? 1 : (raw.quantity === undefined || raw.quantity === null ? 1 : Number(raw.quantity));
   const unit_price = raw.unit_price === undefined || raw.unit_price === null
     ? Number(raw.price ?? 0)
     : Number(raw.unit_price);
 
-  const commission_percent = raw.commission_percent !== undefined && raw.commission_percent !== null
-    ? Number(raw.commission_percent)
-    : undefined;
+  const commission_percent = itemType === 'discount'
+    ? 0
+    : raw.commission_percent !== undefined && raw.commission_percent !== null
+      ? Number(raw.commission_percent)
+      : undefined;
 
   return {
     item_type: itemType,

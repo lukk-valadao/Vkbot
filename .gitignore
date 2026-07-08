@@ -84,3 +84,6 @@ exportar_cliente.sh
 # ====== GIT ======
 .git
 .gitignore
+
+# ====== LOCAL ASSETS ======
+bot/assets/logo/logo_*.png

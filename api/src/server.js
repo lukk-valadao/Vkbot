@@ -495,13 +495,13 @@ async function ensureLegacyTables() {
             company_net_amount  NUMERIC(10,2) NOT NULL DEFAULT 0.0,
             created_at          TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at          TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            CONSTRAINT appointment_financial_items_item_type_check CHECK (item_type IN ('service', 'product')),
-            CONSTRAINT appointment_financial_items_quantity_check CHECK (quantity > 0),
-            CONSTRAINT appointment_financial_items_unit_price_check CHECK (unit_price >= 0),
-            CONSTRAINT appointment_financial_items_gross_amount_check CHECK (gross_amount >= 0),
+            CONSTRAINT appointment_financial_items_item_type_check CHECK (item_type IN ('service', 'product', 'discount')),
+            CONSTRAINT appointment_financial_items_quantity_check CHECK ((item_type IN ('service', 'product') AND quantity > 0) OR (item_type = 'discount' AND quantity = 1)),
+            CONSTRAINT appointment_financial_items_unit_price_check CHECK ((item_type IN ('service', 'product') AND unit_price >= 0) OR (item_type = 'discount' AND unit_price < 0)),
+            CONSTRAINT appointment_financial_items_gross_amount_check CHECK ((item_type IN ('service', 'product') AND gross_amount >= 0) OR (item_type = 'discount' AND gross_amount < 0)),
             CONSTRAINT appointment_financial_items_commission_percent_check CHECK (commission_percent >= 0 AND commission_percent <= 100),
             CONSTRAINT appointment_financial_items_commission_amount_check CHECK (commission_amount >= 0),
-            CONSTRAINT appointment_financial_items_company_net_amount_check CHECK (company_net_amount >= 0)
+            CONSTRAINT appointment_financial_items_company_net_amount_check CHECK ((item_type IN ('service', 'product') AND company_net_amount >= 0) OR (item_type = 'discount' AND company_net_amount < 0))
         );
 
         CREATE INDEX IF NOT EXISTS idx_appointment_financial_items_appointment_id ON appointment_financial_items (appointment_id);

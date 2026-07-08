@@ -291,3 +291,57 @@ test('calculateAppointmentFinancials accepts commission_percent = 100 (full comm
   assert.equal(result.items[1].commission_amount, 20.0);
   assert.equal(result.total_commission_amount, 100.0);
 });
+
+test('calculateAppointmentFinancials supports discount items', () => {
+  const result = calculateAppointmentFinancials([
+    {
+      item_type: 'service',
+      item_id: 'svc_001',
+      description: 'Corte',
+      quantity: 1,
+      unit_price: 50.0,
+      commission_percent: 50,
+    },
+    {
+      item_type: 'discount',
+      description: 'Cupom de Desconto',
+      quantity: 1,
+      unit_price: -10.0,
+    },
+  ]);
+
+  // 7. calculadora registra comissão zero para desconto
+  assert.equal(result.items[1].commission_percent, 0.0);
+  assert.equal(result.items[1].commission_amount, 0.0);
+
+  // 8. total líquido reduz com desconto
+  // bruto = 50 - 10 = 40
+  // comissao = 25
+  // liquido = bruto - comissao = 40 - 25 = 15
+  assert.equal(result.total_gross_amount, 40.0);
+  assert.equal(result.total_commission_amount, 25.0);
+  assert.equal(result.total_company_net_amount, 15.0);
+
+  // Desconto não entra como produto
+  assert.equal(result.product_gross_amount, 0.0);
+
+  // Rejeita desconto positivo
+  assert.throws(() => calculateAppointmentFinancials([
+    {
+      item_type: 'discount',
+      description: 'Cupom positivo',
+      quantity: 1,
+      unit_price: 10.0,
+    }
+  ]));
+
+  // Rejeita desconto com quantity !== 1
+  assert.throws(() => calculateAppointmentFinancials([
+    {
+      item_type: 'discount',
+      description: 'Cupom qtd',
+      quantity: 2,
+      unit_price: -10.0,
+    }
+  ]));
+});

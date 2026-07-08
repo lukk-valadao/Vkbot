@@ -37,6 +37,9 @@ const resolveCommissionPercent = (item, professionalConfig = {}, globalConfig = 
   }
 
   const itemType = item.item_type;
+  if (itemType === 'discount') {
+    return 0;
+  }
   const serviceKeyCandidates = ['default_service_commission_percent', 'service_commission_percent', 'serviceCommissionPercent', 'defaultServiceCommissionPercent'];
   const productKeyCandidates = ['default_product_commission_percent', 'product_commission_percent', 'productCommissionPercent', 'defaultProductCommissionPercent'];
 
@@ -81,20 +84,29 @@ const calculateAppointmentFinancials = (appointmentItems, professionalConfig = {
 
     const hasExplicitType = item.item_type !== undefined && item.item_type !== null;
     const itemType = hasExplicitType ? String(item.item_type).trim() : 'product';
-    if (!['service', 'product'].includes(itemType)) {
-      throw new RangeError('item_type must be service or product');
+    if (!['service', 'product', 'discount'].includes(itemType)) {
+      throw new RangeError('item_type must be service, product or discount');
     }
 
     const itemId = item.item_id !== undefined && item.item_id !== null ? String(item.item_id).trim() : null;
 
     const quantity = item.quantity === undefined || item.quantity === null ? 1 : Number(item.quantity);
+    if (itemType === 'discount' && quantity !== 1) {
+      throw new RangeError('quantity must be 1 for discounts');
+    }
     if (!Number.isFinite(quantity) || quantity <= 0) {
       throw new RangeError('quantity must be greater than 0');
     }
 
     const unitPrice = item.unit_price === undefined || item.unit_price === null ? Number(item.price || 0) : Number(item.unit_price);
-    if (!Number.isFinite(unitPrice) || unitPrice < 0) {
-      throw new RangeError('unit_price must be greater than or equal to 0');
+    if (itemType === 'discount') {
+      if (!Number.isFinite(unitPrice) || unitPrice >= 0) {
+        throw new RangeError('unit_price must be negative for discounts');
+      }
+    } else {
+      if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+        throw new RangeError('unit_price must be greater than or equal to 0');
+      }
     }
 
     const description = sanitizeDescription(item.description || item.name || '');
@@ -109,7 +121,9 @@ const calculateAppointmentFinancials = (appointmentItems, professionalConfig = {
     const grossAmountCents = toCents(quantity * unitPrice);
     const commissionBasisPoints = Math.round(commissionPercent * 100);
     const commissionAmountCents = Math.round((grossAmountCents * commissionBasisPoints) / 10000);
-    const companyNetAmountCents = Math.max(0, grossAmountCents - commissionAmountCents);
+    const companyNetAmountCents = itemType === 'discount'
+      ? grossAmountCents
+      : Math.max(0, grossAmountCents - commissionAmountCents);
 
     const normalizedItem = {
       item_type: itemType,
@@ -132,7 +146,7 @@ const calculateAppointmentFinancials = (appointmentItems, professionalConfig = {
     if (itemType === 'service') {
       totals.service_gross_amount += normalizedItem.gross_amount;
       totals.service_commission_amount += normalizedItem.commission_amount;
-    } else {
+    } else if (itemType === 'product') {
       totals.product_gross_amount += normalizedItem.gross_amount;
       totals.product_commission_amount += normalizedItem.commission_amount;
     }
