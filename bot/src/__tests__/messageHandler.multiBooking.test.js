@@ -287,6 +287,61 @@ test('booking name confirmation option 1 saves extracted name and creates appoin
   assert.equal(/PIN|senha/i.test(sent[0]), false);
 });
 
+test('booking name confirmation continues when whatsapp enrichment conflicts for lid customer', async () => {
+  const handler = buildHandler();
+  const estado = buildConfirmedBookingState(null);
+  estado.etapa = 'confirmar_nome_agendamento';
+  estado.contexto.booking.suggestedCustomerName = 'Ana Maria';
+  setupBookingDependencies(handler);
+  const originalSaveCustomer = db.saveCustomer;
+  const originalCreateBooking = handler.bookingService.createBooking;
+  const originalWarn = console.warn;
+  const sent = [];
+  const saveCalls = [];
+  const warnings = [];
+  let createdBooking = null;
+
+  db.saveCustomer = async (payload) => {
+    saveCalls.push(payload);
+    if (saveCalls.length === 1) {
+      const error = new Error('phone_already_in_use');
+      error.code = 'PHONE_ALREADY_IN_USE';
+      error.owner = { owner_type: 'professional', owner_id: 'luciano_1780355735040' };
+      throw error;
+    }
+    return payload;
+  };
+  handler.bookingService.createBooking = async (payload) => { createdBooking = payload; };
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+  console.warn = (...args) => { warnings.push(args); };
+
+  try {
+    await handler._processBookingFlow({}, {
+      from: '126169613631638@lid',
+      getContact: async () => ({ number: '5511999990000' })
+    }, estado, '1');
+  } finally {
+    db.saveCustomer = originalSaveCustomer;
+    handler.bookingService.createBooking = originalCreateBooking;
+    console.warn = originalWarn;
+  }
+
+  assert.equal(saveCalls.length, 2);
+  assert.equal(saveCalls[0].phone_id, '126169613631638@lid');
+  assert.equal(saveCalls[0].whatsapp, '5511999990000');
+  assert.equal(saveCalls[1].phone_id, '126169613631638@lid');
+  assert.equal(saveCalls[1].whatsapp, null);
+  assert.deepEqual(saveCalls[1].metadata, {});
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0][0], /WhatsApp already linked to another record/);
+  assert.equal(createdBooking.userId, '126169613631638@lid');
+  assert.equal(createdBooking.estado.nome, 'Ana Maria');
+  assert.equal(createdBooking.estado.contexto.telefone, undefined);
+  assert.equal(estado.etapa, 'ask_more_booking');
+  assert.match(sent[0], /Agendamento confirmado/i);
+  assert.equal(/problema técnico/i.test(sent[0]), false);
+});
+
 test('existing customer booking uses saved whatsapp and keeps lid phone_id', async () => {
   const handler = buildHandler();
   const estado = buildConfirmedBookingState('Oslo');

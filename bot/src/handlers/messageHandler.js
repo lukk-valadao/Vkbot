@@ -1138,6 +1138,10 @@ class MessageHandler {
     estado.contexto.telefone = estado.contexto.telefone || whatsapp;
   }
 
+  _isPhoneConflictError(error) {
+    return error?.code === 'PHONE_ALREADY_IN_USE' || error?.message === 'phone_already_in_use';
+  }
+
   async _saveConfirmedCustomerName(msg, estado, customerName) {
     const normalizedName = this._normalizeCustomerName(customerName);
     if (!this._isValidCustomerName(normalizedName)) {
@@ -1147,14 +1151,39 @@ class MessageHandler {
     const derivedWhatsApp = await this._resolveWhatsAppFromMessage(msg);
     estado.nome = normalizedName;
 
-    await db.saveCustomer({
+    const customerPayload = {
       phone_id: msg.from,
       name: normalizedName,
       whatsapp: derivedWhatsApp || null,
       metadata: derivedWhatsApp
         ? { whatsapp_confirmado: derivedWhatsApp }
         : {}
-    });
+    };
+
+    try {
+      await db.saveCustomer(customerPayload);
+    } catch (error) {
+      if (!derivedWhatsApp || !this._isPhoneConflictError(error)) {
+        throw error;
+      }
+
+      console.warn('[CUSTOMER_PHONE_LOOKUP] WhatsApp already linked to another record; continuing booking without customers.whatsapp enrichment', {
+        phone_id: msg.from,
+        owner_type: error?.owner?.owner_type || null,
+        owner_id: error?.owner?.owner_id || null,
+      });
+
+      await db.saveCustomer({
+        ...customerPayload,
+        whatsapp: null,
+        metadata: {},
+      });
+
+      return {
+        name: normalizedName,
+        whatsapp: null,
+      };
+    }
 
     return {
       name: normalizedName,
