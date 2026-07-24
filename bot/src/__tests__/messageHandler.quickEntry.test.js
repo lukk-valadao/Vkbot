@@ -310,9 +310,9 @@ test('different message IDs keep a deliberate second service selection', async (
   handler.bookingService.canUserCreateBooking = async () => ({ allowed: true, activeBookings: 0 });
   handler._getServicesList = () => [{ id: 'combo-ii', name: 'Combo II' }];
   handler._getSelectableProfessionals = async () => [];
-  handler._sendBookingDateOptions = async () => {};
+  handler._sendBookingDateOptions = async () => ({ sent: true });
   handler.salvarEstado = async () => {};
-  handler._send = async () => {};
+  handler._send = async () => ({ sent: true });
   db.getCustomer = async () => null;
 
   try {
@@ -360,9 +360,9 @@ test('same ID is accepted again after the deduplication TTL expires', async () =
   handler.bookingService.canUserCreateBooking = async () => ({ allowed: true, activeBookings: 0 });
   handler._getServicesList = () => [{ id: 'combo-ii', name: 'Combo II' }];
   handler._getSelectableProfessionals = async () => [];
-  handler._sendBookingDateOptions = async () => {};
+  handler._sendBookingDateOptions = async () => ({ sent: true });
   handler.salvarEstado = async () => {};
-  handler._send = async () => {};
+  handler._send = async () => ({ sent: true });
   db.getCustomer = async () => null;
   Date.now = () => now;
 
