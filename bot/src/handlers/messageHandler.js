@@ -15,6 +15,8 @@ class MessageHandler {
     this.loader = loader;
     this.configs = configs;
     this.estados = {};
+    this.processedMessageIds = new Map();
+    this.lastProcessedMessageCleanupAt = 0;
     this.REPORTS_DIR = path.join(__dirname, '../../reports');
 
     // Configuração para notificações no Dashboard
@@ -2355,6 +2357,7 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
 
     if (!this.filas_processamento) this.filas_processamento = {};
     const userId = msg.from;
+    const messageId = this._getIncomingMessageId(msg);
 
     if (!this.filas_processamento[userId]) {
       this.filas_processamento[userId] = Promise.resolve();
@@ -2362,15 +2365,54 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
 
     // Encapsula o processamento na fila para garantir linearidade e impedir multithread bug
     const task = async () => {
+      // Reserva o evento antes do primeiro await. A fila mantém a ordem por usuário e
+      // esta reserva também impede que uma entrega repetida avance o fluxo novamente.
+      if (messageId && !this._reserveMessageId(messageId)) {
+        console.log('[MESSAGE DEDUP] Mensagem duplicada ignorada.');
+        return;
+      }
+
       try {
         await this._processInternal(msg, client);
         await this.salvarEstado(userId);
       } catch (e) {
+        if (messageId) this.processedMessageIds.delete(messageId);
         console.error(`❌ Erro no processamento sequencial para ${userId}:`, e);
       }
     };
 
     this.filas_processamento[userId] = this.filas_processamento[userId].then(task);
+    return this.filas_processamento[userId];
+  }
+
+  _getIncomingMessageId(msg) {
+    if (typeof msg?.id?._serialized === 'string') return msg.id._serialized;
+    return null;
+  }
+
+  _reserveMessageId(messageId) {
+    const now = Date.now();
+    const maxAgeMs = 15 * 60 * 1000;
+    const expiresAt = this.processedMessageIds.get(messageId);
+    if (expiresAt && expiresAt > now) return false;
+    if (expiresAt) this.processedMessageIds.delete(messageId);
+
+    const shouldClean = this.processedMessageIds.size >= 5000
+      || now - this.lastProcessedMessageCleanupAt >= 60 * 1000;
+    if (shouldClean) {
+      for (const [id, expiry] of this.processedMessageIds) {
+        if (expiry <= now) this.processedMessageIds.delete(id);
+      }
+      this.lastProcessedMessageCleanupAt = now;
+    }
+
+    while (this.processedMessageIds.size >= 5000) {
+      const oldestId = this.processedMessageIds.keys().next().value;
+      this.processedMessageIds.delete(oldestId);
+    }
+
+    this.processedMessageIds.set(messageId, now + maxAgeMs);
+    return true;
   }
 
   async _processInternal(msg, client) {
