@@ -262,6 +262,141 @@ test('initial prompt option 1 starts booking flow', async () => {
   assert.match(sent[0], /Qual serviço você deseja\?/i);
 });
 
+test('duplicate initial booking option is not reused as the first service selection', async () => {
+  const handler = buildHandler();
+  const estado = { nome: null, etapa: 'inicio_opcoes', fluxo_atual: null, contexto: {} };
+  const originalGetCustomer = db.getCustomer;
+  const sent = [];
+
+  handler.carregarEstado = async () => estado;
+  handler.bookingService.canUserCreateBooking = async () => ({ allowed: true, activeBookings: 0 });
+  handler._getServicesList = () => [
+    { id: 'combo-ii', name: 'Combo II (Corte + Barba + Sobrancelha)' },
+    { id: 'corte', name: 'Corte' },
+  ];
+  handler._getSelectableProfessionals = async () => [];
+  handler._sendBookingDateOptions = async () => { sent.push('DATE_OPTIONS'); };
+  handler.salvarEstado = async () => {};
+  handler._send = async (_client, _to, text) => { sent.push(text); };
+  db.getCustomer = async () => null;
+
+  const message = {
+    from: 'new-customer@c.us',
+    body: '1',
+    id: { _serialized: 'false_5511999999999@c.us_DUPLICATE-1' },
+  };
+
+  try {
+    await Promise.all([
+      handler.process(message, {}),
+      handler.process({ ...message, id: { ...message.id } }, {}),
+    ]);
+  } finally {
+    db.getCustomer = originalGetCustomer;
+  }
+
+  assert.equal(estado.fluxo_atual, 'agendamento');
+  assert.equal(estado.contexto.booking.serviceId, null);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /Qual serviço você deseja\?/i);
+});
+
+test('different message IDs keep a deliberate second service selection', async () => {
+  const handler = buildHandler();
+  const estado = { nome: null, etapa: 'inicio_opcoes', fluxo_atual: null, contexto: {} };
+  const originalGetCustomer = db.getCustomer;
+
+  handler.carregarEstado = async () => estado;
+  handler.bookingService.canUserCreateBooking = async () => ({ allowed: true, activeBookings: 0 });
+  handler._getServicesList = () => [{ id: 'combo-ii', name: 'Combo II' }];
+  handler._getSelectableProfessionals = async () => [];
+  handler._sendBookingDateOptions = async () => {};
+  handler.salvarEstado = async () => {};
+  handler._send = async () => {};
+  db.getCustomer = async () => null;
+
+  try {
+    await handler.process({ from: 'new-customer@c.us', body: '1', id: { _serialized: 'event-1' } }, {});
+    await handler.process({ from: 'new-customer@c.us', body: '1', id: { _serialized: 'event-2' } }, {});
+  } finally {
+    db.getCustomer = originalGetCustomer;
+  }
+
+  assert.equal(estado.contexto.booking.serviceId, 'combo-ii');
+});
+
+test('message without ID continues through the normal booking flow', async () => {
+  const handler = buildHandler();
+  const estado = { nome: null, etapa: 'inicio_opcoes', fluxo_atual: null, contexto: {} };
+  const originalGetCustomer = db.getCustomer;
+  let promptCount = 0;
+
+  handler.carregarEstado = async () => estado;
+  handler.bookingService.canUserCreateBooking = async () => ({ allowed: true, activeBookings: 0 });
+  handler._getServicesList = () => [{ id: 'svc-1', name: 'Corte' }];
+  handler.salvarEstado = async () => {};
+  handler._send = async () => { promptCount += 1; };
+  db.getCustomer = async () => null;
+
+  try {
+    await handler.process({ from: 'new-customer@c.us', body: '1' }, {});
+  } finally {
+    db.getCustomer = originalGetCustomer;
+  }
+
+  assert.equal(estado.fluxo_atual, 'agendamento');
+  assert.equal(estado.contexto.booking.serviceId, null);
+  assert.equal(promptCount, 1);
+});
+
+test('same ID is accepted again after the deduplication TTL expires', async () => {
+  const handler = buildHandler();
+  const estado = { nome: null, etapa: 'inicio_opcoes', fluxo_atual: null, contexto: {} };
+  const originalGetCustomer = db.getCustomer;
+  const originalDateNow = Date.now;
+  let now = 1_000_000;
+
+  handler.carregarEstado = async () => estado;
+  handler.bookingService.canUserCreateBooking = async () => ({ allowed: true, activeBookings: 0 });
+  handler._getServicesList = () => [{ id: 'combo-ii', name: 'Combo II' }];
+  handler._getSelectableProfessionals = async () => [];
+  handler._sendBookingDateOptions = async () => {};
+  handler.salvarEstado = async () => {};
+  handler._send = async () => {};
+  db.getCustomer = async () => null;
+  Date.now = () => now;
+
+  try {
+    const message = { from: 'new-customer@c.us', body: '1', id: { _serialized: 'event-ttl' } };
+    await handler.process(message, {});
+    now += (15 * 60 * 1000) + 1;
+    await handler.process(message, {});
+  } finally {
+    Date.now = originalDateNow;
+    db.getCustomer = originalGetCustomer;
+  }
+
+  assert.equal(estado.contexto.booking.serviceId, 'combo-ii');
+});
+
+test('deduplication cache stays capped at 5000 IDs', () => {
+  const handler = buildHandler();
+  const originalDateNow = Date.now;
+  Date.now = () => 1_000_000;
+
+  try {
+    for (let index = 0; index < 5001; index += 1) {
+      assert.equal(handler._reserveMessageId(`event-${index}`), true);
+    }
+  } finally {
+    Date.now = originalDateNow;
+  }
+
+  assert.equal(handler.processedMessageIds.size, 5000);
+  assert.equal(handler.processedMessageIds.has('event-0'), false);
+  assert.equal(handler.processedMessageIds.has('event-5000'), true);
+});
+
 test('initial prompt option 2 opens full main menu', async () => {
   const handler = buildHandler();
   const estado = { nome: null, etapa: 'inicio_opcoes', contexto: {} };
