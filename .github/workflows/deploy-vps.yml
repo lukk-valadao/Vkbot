@@ -57,6 +57,10 @@ jobs:
             echo "== Build dos serviços da aplicação =="
             docker compose build --pull ${APP_SERVICES}
 
+            echo "== Parando container do bot com grace period seguro =="
+            docker compose stop -t 15 bot || true
+            docker compose rm -f bot || true
+
             echo "== Subindo stack completo =="
             docker compose up -d --remove-orphans
 
