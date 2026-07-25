@@ -547,6 +547,12 @@ class MessageHandler {
   }
 
   async _enviarMenu(client, chatId, estado, prefixoCustomizado = null) {
+    if (estado) {
+      estado.fluxo_atual = null;
+      if (estado.contexto?.booking) {
+        delete estado.contexto.booking;
+      }
+    }
     const vars = this._getBaseVars(estado);
     const menuTexto = (this.configs.menu?.principal || []).map(i => `${i.id}️⃣ ${i.titulo}`).join('\n');
     let templateMenu = this.configs.messages?.greetings?.menu_principal;
@@ -2530,6 +2536,10 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
           return this._sendQuickEntryPrompt(client, msg.from, estado);
          }
 
+         estado.fluxo_atual = null;
+         if (estado.contexto?.booking) {
+           delete estado.contexto.booking;
+         }
          estado.etapa = 'menu';
          return this._enviarMenu(client, msg.from, estado, convText);
       }
