@@ -1432,8 +1432,8 @@ class MessageHandler {
     if (escapeKeywords.some(k => textoLower.includes(k))) {
       this._clearBookingState(estado);
       estado.fluxo_atual = null;
-      // Não damos return aqui para deixar o _processInternal processar a mensagem como uma intenção global
-      return;
+      // Retorna 'DELEGATE_TO_GLOBAL' para permitir que o _processInternal processe a mensagem como intenção global
+      return 'DELEGATE_TO_GLOBAL';
     }
 
     if (!booking.serviceId) {
@@ -1494,7 +1494,7 @@ class MessageHandler {
         if (intencao && intencao.acao !== 'iniciar_agendamento') {
           this._clearBookingState(estado);
           estado.fluxo_atual = null;
-          return; // Deixa o _processInternal lidar com a intenção
+          return 'DELEGATE_TO_GLOBAL'; // Deixa o _processInternal lidar com a intenção
         }
 
         const service = services.find(item => item.id === booking.serviceId);
@@ -2817,8 +2817,11 @@ ${menuSummary || 'Nenhum menu configurado.'}`;
       if (!isGlobalSair) {
         if (estado.fluxo_atual === 'agendamento') {
           const res = await this._processBookingFlow(client, msg, estado, texto);
-          if (res !== undefined) return res;
-          // Se retornou undefined, significa que deu "escape" para processar como intenção global abaixo
+          if (res === 'DELEGATE_TO_GLOBAL') {
+            // Permite que o escape hatch legítimo limpe o fluxo e delegue a intenção globalmente
+          } else {
+            return res;
+          }
         } else if (estado.fluxo_atual === 'registro_pos_agendamento') {
           return await this._processPostBookingRegistration(client, msg, estado, texto);
         } else if (estado.fluxo_atual === 'registro_cliente') {
